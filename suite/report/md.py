@@ -1,0 +1,201 @@
+"""Markdown report."""
+
+from __future__ import annotations
+
+from ..util import human_bytes
+
+ICON = {"throttling": "✖ THROTTLING", "warning": "⚠ warning", "info": "ℹ info", "ok": "✓ ok"}
+
+
+def _fmt(v) -> str:
+    if v is None:
+        return "—"
+    if isinstance(v, float):
+        if abs(v) >= 100:
+            return f"{v:,.0f}"
+        return f"{v:,.2f}".rstrip("0").rstrip(".")
+    return str(v)
+
+
+def _delta(d: dict | None, better: str) -> str:
+    if not d:
+        return ""
+    pct = d["delta_pct"]
+    if better == "info":
+        return f"{pct:+.1f}%"
+    good = pct > 0 if better == "higher" else pct < 0
+    mark = "▲" if good else "▼"
+    return f"{mark} {pct:+.1f}%" if abs(pct) >= 1 else f"{pct:+.1f}%"
+
+
+def friendly_col(col: str, gpu_names: dict) -> str:
+    """'gpu1_edge' -> 'AMD Radeon 610M (integrated) edge'."""
+    for role, info in (gpu_names or {}).items():
+        if isinstance(info, dict) and col.startswith(role + "_"):
+            return f"{info.get('display') or info.get('card')} — {col[len(role) + 1:].replace('_', ' ')}"
+    return col
+
+
+def hardware_rows(specs: dict) -> list[tuple[str, str]]:
+    rows = []
+    s, c, m, g, st = (specs.get(k, {}) for k in ("system", "cpu", "memory", "gpu", "storage"))
+    rows.append(("System", f"{s.get('distro') or '?'}, kernel {s.get('kernel')}, {s.get('session') or ''}"))
+    if s.get("board"):
+        rows.append(("Motherboard", f"{s['board']} (BIOS {s.get('bios') or '?'})"))
+    if c:
+        line = f"{c.get('model')} — {c.get('cores')} cores / {c.get('threads')} threads"
+        if c.get("max_mhz"):
+            line += f", up to {c['max_mhz']:.0f} MHz"
+        rows.append(("CPU", line))
+        extra = ", ".join(f"{k.split('_')[1].upper()} {c[k]}" for k in ("cache_l2", "cache_l3") if c.get(k))
+        gov = f"{c.get('scaling_driver')} / {c.get('governor')} / EPP {c.get('epp')} / boost " \
+              f"{'on' if c.get('boost_enabled') else 'off' if c.get('boost_enabled') is False else '?'}"
+        rows.append(("CPU cache & policy", f"{extra}; {gov}"))
+    if m:
+        line = f"{human_bytes(m.get('total_bytes'))} total, {human_bytes(m.get('swap_bytes'))} swap"
+        dimms = m.get("dimms")
+        if dimms:
+            d0 = dimms[0]
+            line += (f"; {len(dimms)}× {d0.get('Size')} {d0.get('Type')} @ "
+                     f"{d0.get('Configured Memory Speed') or d0.get('Speed')} ({d0.get('Manufacturer')} "
+                     f"{d0.get('Part Number')})")
+        elif m.get("dimms_error"):
+            line += f" (DIMM details: {m['dimms_error']})"
+        rows.append(("Memory", line))
+    gpus = g.get("gpus", [])
+    for gpu in sorted(gpus, key=lambda x: not x.get("primary")):
+        integrated = gpu.get("kind") == "integrated"
+        if integrated:
+            line = (f"{gpu.get('name')} — built into the CPU; uses "
+                    f"{human_bytes(gpu.get('vram_total_bytes'))} reserved from system RAM (no VRAM of its own)")
+        else:
+            line = f"{gpu.get('name')} — {human_bytes(gpu.get('vram_total_bytes'))} VRAM"
+        if gpu.get("max_sclk_mhz"):
+            line += f", core up to {gpu['max_sclk_mhz']} MHz"
+        if gpu.get("power_cap_w") and not integrated:
+            line += f", power cap {gpu['power_cap_w']:.0f} W"
+        p = gpu.get("pcie") or {}
+        if p.get("max_gts") and not integrated:   # an iGPU's internal link isn't a real slot
+            line += f", PCIe {p.get('max_gts'):g} GT/s x{p.get('max_width')}"
+        if gpu.get("primary") and len(gpus) > 1:
+            line += " — benchmarked"
+        label = {"integrated": "Integrated graphics", "discrete": "Graphics card"}.get(gpu.get("kind"), "GPU")
+        rows.append((label, line))
+    kinds = {x.get("kind") for x in gpus}
+    if {"integrated", "discrete"} <= kinds:
+        igpu = next(x for x in gpus if x.get("kind") == "integrated")
+        dgpu = next(x for x in gpus if x.get("kind") == "discrete")
+        rows.append(("Why two GPUs?",
+                     f"Your CPU has graphics built in ({igpu.get('name')}), separate from your graphics card "
+                     f"({dgpu.get('name')}). You have one graphics card; the GPU benchmarks run on it, "
+                     f"and charts and results labelled 'GPU' refer to it."))
+    vk = (g.get("vulkan") or {}).get("devices") or []
+    for d in vk:
+        rows.append(("Vulkan device", f"{d.get('deviceName')} — {d.get('driverName')} {d.get('driverInfo', '')}, "
+                                      f"API {d.get('apiVersion')}"))
+    for d in st.get("disks", []):
+        h = (st.get("health") or {}).get(d.get("name"), {})
+        line = f"{d.get('model') or '?'} — {human_bytes(d.get('size'))}, {d.get('tran') or '?'}"
+        if h.get("percentage_used") is not None:
+            line += f", {h['percentage_used']}% worn, {h.get('power_on_hours')} h powered on"
+        if h.get("passed") is not None:
+            line += f", SMART {'PASSED' if h['passed'] else 'FAILED'}"
+        rows.append((f"Disk {d.get('name')}", line))
+    return rows
+
+
+def render(data: dict) -> str:
+    meta = data["meta"]
+    L = []
+    L.append(f"# System benchmark — {meta.get('hostname')}")
+    L.append("")
+    L.append(f"**Started:** {meta.get('started')}  ")
+    L.append(f"**Mode:** {'quick' if meta.get('quick') else 'full'}  ")
+    L.append(f"**Status:** {meta.get('status')}" + (f" (finished {meta['finished']})" if meta.get("finished") else ""))
+    L.append("")
+    if data.get("verdict"):
+        L.append(f"> **{data['verdict']}**")
+        L.append("")
+
+    if data.get("findings"):
+        L.append("## Throttling & findings")
+        L.append("")
+        L.append("| | Component | Finding | Details |")
+        L.append("|---|---|---|---|")
+        for f in data["findings"]:
+            L.append(f"| {ICON.get(f['severity'], f['severity'])} | {f['component']} | {f['title']} | "
+                     f"{f['detail'].replace('|', '/')} |")
+        L.append("")
+
+    L.append("## Hardware")
+    L.append("")
+    L.append("| Part | Details |")
+    L.append("|---|---|")
+    for k, v in hardware_rows(data.get("specs", {})):
+        L.append(f"| {k} | {v.replace('|', '/')} |")
+    L.append("")
+
+    L.append("## Benchmark results")
+    L.append("")
+    cmp = data.get("comparison", {})
+    if data.get("previous_run"):
+        L.append(f"Compared with the previous run from {data['previous_run']}.")
+        L.append("")
+    L.append("| Phase | Status | Tool | Metric | Result | vs last run |")
+    L.append("|---|---|---|---|---|---|")
+    for ph in data.get("phases", []):
+        if not ph["results"]:
+            L.append(f"| {ph['title']} | {ph['status']} | | | {'; '.join(ph['notes'])[:160]} | |")
+            continue
+        for i, r in enumerate(ph["results"]):
+            d = cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")
+            L.append(f"| {ph['title'] if i == 0 else ''} | {ph['status'] if i == 0 else ''} | {r['tool']} | "
+                     f"{r['metric']} | {_fmt(r['value'])} {r['unit']} | {_delta(d, r['better'])} |")
+        for n in ph["notes"]:
+            L.append(f"| | | | note | {n.replace('|', '/')[:200]} | |")
+    L.append("")
+
+    stats = data.get("sensor_stats", {})
+    if stats:
+        L.append("## Temperatures & clocks by phase (peak / average)")
+        L.append("")
+        cols = [("cpu_temp", "CPU °C"), ("cpu_mhz_avg", "CPU MHz"), ("cpu_pkg_w", "CPU W"),
+                ("gpu0_junction", "GPU hotspot °C"), ("gpu0_edge", "GPU edge °C"), ("gpu0_sclk", "GPU MHz"),
+                ("gpu0_power_w", "GPU W")]
+        nv = sorted({c for s in stats.values() for c in s if c.endswith("_temp") and c.startswith("nvme")})
+        cols += [(c, c.replace("_temp", " °C")) for c in nv]
+        present = [(c, n) for c, n in cols if any(c in s for s in stats.values())]
+        g0 = (data.get("thresholds", {}).get("gpu_names") or {}).get("gpu0")
+        if isinstance(g0, dict) and any(c.startswith("gpu0") for c, _ in present):
+            L.append(f"GPU columns are the {g0.get('display')}.")
+            L.append("")
+        L.append("| Phase | " + " | ".join(n for _, n in present) + " |")
+        L.append("|---|" + "---|" * len(present))
+        titles = {p["name"]: p["title"] for p in data.get("phases", [])}
+        for ph, s in stats.items():
+            cells = []
+            for c, _ in present:
+                v = s.get(c)
+                cells.append(f"{v['max']:g} / {v['avg']:g}" if v else "—")
+            L.append(f"| {titles.get(ph, ph)} | " + " | ".join(cells) + " |")
+        L.append("")
+
+    L.append("## Tools")
+    L.append("")
+    L.append("| Pool | Tool | Status | Used for | Detail |")
+    L.append("|---|---|---|---|---|")
+    for t in data.get("tools", []):
+        L.append(f"| {t['pool']} | {t['tool']} | {t['status']} | {t['purpose']} | "
+                 f"{t.get('version') or t.get('note') or ''} |")
+    if data.get("installed_this_run"):
+        L.append("")
+        L.append(f"Installed this run: {', '.join(data['installed_this_run'])}")
+    L.append("")
+    L.append("## Files")
+    L.append("")
+    L.append("- `samples.csv` — every sensor reading, once per second")
+    L.append("- `raw/` — raw output of every tool")
+    L.append("- `report.json` — everything in this report, machine-readable")
+    L.append("- `report.html` — charts (written when the run finishes)")
+    L.append("")
+    return "\n".join(L)

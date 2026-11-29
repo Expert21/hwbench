@@ -1,0 +1,194 @@
+"""Tool registry: required / optional / hardware-specific pools, detection and gating.
+
+Detection is strictly read-only: it never creates files or directories.
+"""
+
+from __future__ import annotations
+
+import glob
+import os
+import shutil
+from dataclasses import dataclass, field
+from typing import Callable
+
+from .hw import Hardware
+from .util import run, bold, green, yellow, red, dim
+
+REQUIRED, OPTIONAL, HARDWARE = "required", "optional", "hardware-specific"
+REPO, AUR, MANUAL = "repo", "aur", "manual"
+
+# statuses
+FOUND = "found"
+MISSING = "missing"
+NO_HW = "no-hardware"       # hardware-specific tool whose hardware is absent
+DECLINED = "skipped"        # user declined / install failed
+NOT_NEEDED = "not-needed"   # component deselected (or e.g. no --iperf host)
+
+
+@dataclass
+class Tool:
+    key: str
+    binaries: list[str]
+    package: str | None
+    pool: str
+    component: str           # specs | cpu | mem | disk | gpu | net
+    purpose: str
+    source: str = REPO
+    aur_candidates: list[str] = field(default_factory=list)
+    url: str | None = None
+    needs_root: bool = False
+    hardware: Callable[[Hardware], tuple[bool, str]] | None = None
+
+    # filled in by detection
+    status: str = MISSING
+    path: str | None = None
+    version: str | None = None
+    note: str = ""
+
+    @property
+    def available(self) -> bool:
+        return self.status == FOUND and self.path is not None
+
+    def as_dict(self) -> dict:
+        return {
+            "tool": self.key, "pool": self.pool, "component": self.component,
+            "purpose": self.purpose, "package": self.package, "source": self.source,
+            "status": self.status, "path": self.path, "version": self.version,
+            "needs_root": self.needs_root, "note": self.note,
+        }
+
+
+def _gpu(vendor: str):
+    def check(hw: Hardware) -> tuple[bool, str]:
+        return (hw.has_gpu_vendor(vendor), f"no {vendor} GPU detected")
+    return check
+
+
+def _nvme(hw: Hardware) -> tuple[bool, str]:
+    return (bool(hw.nvme), "no NVMe drives detected")
+
+
+def build_registry() -> list[Tool]:
+    return [
+        # ---------------------------------------------------------- required
+        Tool("lscpu", ["lscpu"], "util-linux", REQUIRED, "specs", "CPU inventory"),
+        Tool("lspci", ["lspci"], "pciutils", REQUIRED, "specs", "PCI / GPU inventory"),
+        Tool("sysbench", ["sysbench"], "sysbench", REQUIRED, "cpu",
+             "CPU single/multi-thread score + RAM bandwidth"),
+        Tool("stress-ng", ["stress-ng"], "stress-ng", REQUIRED, "cpu",
+             "sustained CPU load for the thermal throttle test"),
+        Tool("fio", ["fio"], "fio", REQUIRED, "disk", "storage throughput & IOPS"),
+        Tool("vkmark", ["vkmark"], "vkmark", REQUIRED, "gpu",
+             "Vulkan GPU benchmark (works on AMD / NVIDIA / Intel)"),
+
+        # ---------------------------------------------------------- optional
+        Tool("7zip", ["7z", "7zz"], "7zip", OPTIONAL, "cpu", "second CPU score (7-Zip MIPS)"),
+        Tool("y-cruncher", ["y-cruncher"], None, OPTIONAL, "cpu",
+             "pi computation benchmark (CPU + memory)", source=AUR,
+             aur_candidates=["y-cruncher"], url="http://www.numberworld.org/y-cruncher/"),
+        Tool("gcc", ["gcc"], "gcc", OPTIONAL, "mem",
+             "compiles the bundled STREAM-style memory bandwidth test"),
+        Tool("glmark2", ["glmark2-wayland", "glmark2", "glmark2-es2-wayland"], "glmark2",
+             OPTIONAL, "gpu", "OpenGL GPU score"),
+        Tool("clinfo", ["clinfo"], "clinfo", OPTIONAL, "gpu", "detects an OpenCL runtime for clpeak"),
+        Tool("clpeak", ["clpeak"], "clpeak", OPTIONAL, "gpu", "GPU compute GFLOPS / bandwidth"),
+        Tool("furmark", ["furmark", "FurMark"], None, OPTIONAL, "gpu",
+             "FurMark 2 GPU stress (best sustained heat load)", source=AUR,
+             aur_candidates=["furmark", "furmark2", "furmark-bin"], url="https://geeks3d.com/furmark/"),
+        Tool("gravitymark", ["GravityMark", "gravitymark", "GravityMark.x64"], None, OPTIONAL, "gpu",
+             "cross-platform GPU score", source=AUR,
+             aur_candidates=["gravitymark", "gravitymark-bin"], url="https://gravitymark.tellusim.com/"),
+        Tool("iperf3", ["iperf3"], "iperf3", OPTIONAL, "net", "network throughput (needs --iperf HOST)"),
+        Tool("turbostat", ["turbostat"], "turbostat", OPTIONAL, "cpu",
+             "CPU package power / busy MHz (needs root)", needs_root=True),
+        Tool("smartctl", ["smartctl"], "smartmontools", OPTIONAL, "specs",
+             "drive health / wear (needs root)", needs_root=True),
+        Tool("dmidecode", ["dmidecode"], "dmidecode", OPTIONAL, "specs",
+             "RAM stick speed / part numbers (needs root)", needs_root=True),
+        Tool("vulkaninfo", ["vulkaninfo"], "vulkan-tools", OPTIONAL, "specs", "Vulkan driver info"),
+        Tool("eglinfo", ["eglinfo"], "mesa-utils", OPTIONAL, "specs", "OpenGL/EGL driver info (Wayland)"),
+
+        # ---------------------------------------------------------- hardware-specific
+        Tool("nvidia-smi", ["nvidia-smi"], "nvidia-utils", HARDWARE, "gpu",
+             "NVIDIA clocks / power / throttle reasons", hardware=_gpu("NVIDIA")),
+        Tool("amdgpu_top", ["amdgpu_top"], "amdgpu_top", HARDWARE, "gpu",
+             "AMD GPU metrics incl. throttle status", hardware=_gpu("AMD")),
+        Tool("intel_gpu_top", ["intel_gpu_top"], "intel-gpu-tools", HARDWARE, "gpu",
+             "Intel GPU engine / frequency metrics", hardware=_gpu("Intel")),
+        Tool("nvme-cli", ["nvme"], "nvme-cli", HARDWARE, "disk",
+             "NVMe SMART log & temperature thresholds", hardware=_nvme),
+    ]
+
+
+def _find_binary(tool: Tool, overrides: dict[str, str]) -> str | None:
+    ov = overrides.get(tool.key)
+    if ov:
+        return ov if os.path.isfile(ov) and os.access(ov, os.X_OK) else None
+    for b in tool.binaries:
+        p = shutil.which(b)
+        if p:
+            return p
+    if tool.source in (AUR, MANUAL):
+        # AUR / hand-installed apps often land in /opt
+        for b in tool.binaries:
+            for p in glob.glob(f"/opt/*/{b}") + glob.glob(f"/opt/*/*/{b}"):
+                if os.access(p, os.X_OK):
+                    return p
+    return None
+
+
+def _pkg_version(path: str) -> str | None:
+    r = run(["pacman", "-Qo", path], timeout=5)
+    if r.ok and " is owned by " in r.stdout:
+        return r.stdout.strip().split(" is owned by ", 1)[1]
+    return None
+
+
+def detect(tools: list[Tool], hw: Hardware, components: set[str],
+           overrides: dict[str, str], iperf_host: str | None) -> None:
+    """Set .status/.path/.version on each tool. Read-only."""
+    for t in tools:
+        t.path, t.version, t.note = None, None, ""
+        if t.hardware is not None:
+            present, why = t.hardware(hw)
+            if not present:
+                t.status, t.note = NO_HW, why
+                continue
+        if t.component != "specs" and t.component not in components:
+            t.status, t.note = NOT_NEEDED, f"{t.component} benchmarks not selected"
+            continue
+        if t.key == "iperf3" and not iperf_host:
+            t.status, t.note = NOT_NEEDED, "no --iperf HOST given"
+            continue
+        path = _find_binary(t, overrides)
+        if path:
+            t.status, t.path = FOUND, path
+            t.version = _pkg_version(path) or ("--tool-path" if t.key in overrides else None)
+        else:
+            t.status = MISSING
+            if t.key in overrides:
+                t.note = f"--tool-path {overrides[t.key]} is not an executable file"
+
+
+def get(tools: list[Tool], key: str) -> Tool | None:
+    return next((t for t in tools if t.key == key), None)
+
+
+def avail(tools: list[Tool], key: str) -> str | None:
+    t = get(tools, key)
+    return t.path if t and t.available else None
+
+
+def print_table(tools: list[Tool]) -> None:
+    colors = {FOUND: green, MISSING: red, DECLINED: yellow, NO_HW: dim, NOT_NEEDED: dim}
+    print()
+    print(bold(f"{'POOL':<18} {'TOOL':<14} {'STATUS':<12} {'COMPONENT':<9} DETAIL"))
+    for pool in (REQUIRED, OPTIONAL, HARDWARE):
+        for t in (x for x in tools if x.pool == pool):
+            st = colors.get(t.status, str)(f"{t.status:<12}")
+            detail = t.version or t.path or t.note or (
+                f"pkg: {t.package}" if t.package else f"AUR/manual: {t.url}")
+            if t.status == MISSING:
+                detail = f"pkg: {t.package}" if t.package else f"AUR/manual ({t.url})"
+            print(f"{pool:<18} {t.key:<14} {st} {t.component:<9} {dim(detail)}")
+    print()
