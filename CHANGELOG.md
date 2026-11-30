@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `hwbench.py` (sysbench-suite). Versions follow `MAJOR.MINOR.PATCH`;
+All notable changes to `hwbench.py` (sysbench-suite). Versions follow `MAJOR.REFINEMENT.MINOR-PATCH`;
 the current version is in `suite/__init__.py` and is printed by `python3 hwbench.py --version`.
 
 ## The vision
