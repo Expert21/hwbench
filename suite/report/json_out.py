@@ -31,7 +31,8 @@ def _key(phase: str, r: dict) -> str:
     return f"{phase}|{r['tool']}|{r['metric']}"
 
 
-def previous_run(results_root: str, current_dir: str, quick: bool, older_only: bool = False) -> dict | None:
+def previous_run(results_root: str, current_dir: str, quick: bool, older_only: bool = False,
+                 components=None) -> dict | None:
     """Most recent completed run, preferring the same mode (quick/full).
 
     older_only: only runs that started before current_dir (run dirs are named by timestamp) -
@@ -50,7 +51,9 @@ def previous_run(results_root: str, current_dir: str, quick: bool, older_only: b
             continue
         cands.append(d)
     same = [d for d in cands if d.get("meta", {}).get("quick") == quick]
-    return (same or cands or [None])[0]
+    comps = sorted(components or [])
+    same_c = [d for d in same if sorted(d.get("meta", {}).get("components") or []) == comps]
+    return (same_c or same or cands or [None])[0]
 
 
 def compare(prev: dict | None, phases: list[dict]) -> dict:
@@ -79,4 +82,8 @@ def compare(prev: dict | None, phases: list[dict]) -> dict:
                     out[k] = {"prev": old[k], "changed": changed}
                 else:
                     out[k] = {"prev": old[k], "delta_pct": round(100 * (r["value"] - old[k]) / abs(old[k]), 1)}
+                    if r.get("unit") == "%":   # a percentage's change is in points, not percent-of-percent
+                        out[k]["delta_pts"] = round(r["value"] - old[k], 2)
+                    if r.get("confidence") == "low":
+                        out[k]["low_confidence"] = True
     return out

@@ -104,6 +104,11 @@ def _resolve_gravitymark(path: str) -> str | None:
     return None
 
 
+def _wifi(hw) -> tuple[bool, str]:
+    ifs = [os.path.basename(os.path.dirname(p)) for p in glob.glob("/sys/class/net/*/wireless")]
+    return (True, ", ".join(ifs)) if ifs else (False, "no Wi-Fi interface")
+
+
 def build_registry() -> list[Tool]:
     return [
         # ---------------------------------------------------------- required
@@ -116,6 +121,8 @@ def build_registry() -> list[Tool]:
         Tool("fio", ["fio"], "fio", REQUIRED, "disk", "storage throughput & IOPS"),
         Tool("vkmark", ["vkmark"], "vkmark", REQUIRED, "gpu",
              "Vulkan GPU benchmark (works on AMD / NVIDIA / Intel)"),
+        Tool("iproute2", ["ss"], "iproute2", REQUIRED, "net",
+             "ip / ss / nstat / tc: routes, sockets, kernel network counters, queueing disciplines"),
 
         # ---------------------------------------------------------- optional
         Tool("7zip", ["7z", "7zz"], "7zip", OPTIONAL, "cpu", "second CPU score (7-Zip MIPS)"),
@@ -138,7 +145,10 @@ def build_registry() -> list[Tool]:
         Tool("gravitymark", ["GravityMark.x64", "GravityMark", "gravitymark"], None, OPTIONAL, "gpu",
              "cross-platform GPU score", source=AUR, resolve=_resolve_gravitymark,
              aur_candidates=["gravitymark", "gravitymark-bin"], url="https://gravitymark.tellusim.com/"),
-        Tool("iperf3", ["iperf3"], "iperf3", OPTIONAL, "net", "network throughput (needs --iperf HOST)"),
+        Tool("iperf3", ["iperf3"], "iperf3", OPTIONAL, "net",
+             "TCP/UDP throughput: loopback stack test always, a real server with --iperf HOST"),
+        Tool("ethtool", ["ethtool"], "ethtool", OPTIONAL, "net",
+             "NIC link modes, driver/firmware, error counters, offloads, ring buffers, self-test"),
         Tool("turbostat", ["turbostat"], "turbostat", OPTIONAL, "cpu",
              "CPU package power / busy MHz (needs root)", needs_root=True),
         Tool("smartctl", ["smartctl"], "smartmontools", OPTIONAL, "specs",
@@ -157,6 +167,7 @@ def build_registry() -> list[Tool]:
              "Intel GPU engine / frequency metrics", hardware=_gpu("Intel")),
         Tool("nvme-cli", ["nvme"], "nvme-cli", HARDWARE, "disk",
              "NVMe SMART log & temperature thresholds", hardware=_nvme),
+        Tool("iw", ["iw"], "iw", HARDWARE, "net", "Wi-Fi signal, bitrate and frequency", hardware=_wifi),
     ]
 
 
@@ -204,9 +215,6 @@ def detect(tools: list[Tool], hw: Hardware, components: set[str],
                 continue
         if t.component != "specs" and t.component not in components:
             t.status, t.note = NOT_NEEDED, f"{t.component} benchmarks not selected"
-            continue
-        if t.key == "iperf3" and not iperf_host:
-            t.status, t.note = NOT_NEEDED, "no --iperf HOST given"
             continue
         path = _find_binary(t, overrides)
         if path:

@@ -18,14 +18,206 @@ One command gives a complete, trustworthy health and performance snapshot of a L
    explained, not alarmed about.
 6. **Clean and safe.** Three tool pools (required / optional / hardware-specific). Declining a required tool exits
    without writing anything. Temporary files are removed and logs kept. Python standard library only.
+7. **Self-contained and in your control.** Nothing is sent past your own router unless you name a server
+   (`--iperf HOST`). Tests that can disrupt connectivity only run with your consent, and every system change
+   they make is reverted. Having no server doesn't mean having no information.
 
-**1.0** is the first release that meets all six on real hardware (see [Road to 1.0](#road-to-10)).
+**1.0** is the first release that meets all seven on real hardware (see [Road to 1.0](#road-to-10)).
 
 ---
 
 ## [Unreleased]
 
 Nothing yet.
+
+## [0.4.0] - 2026-11-29
+
+Local network benchmarking. A full run now covers the network without needing a server; a server test is added
+only when you name one with `--iperf HOST`, as before.
+
+### Added
+- **Local network phase** (`suite/bench/netlocal.py`). Runs whenever the `net` component is selected, which is
+  now part of every run by default. It sends nothing past the default gateway: no DNS, no internet. Each part
+  is a logged step with its evidence:
+  - **Adapters** (ethtool, iw, sysfs):
+    - model, driver and firmware;
+    - negotiated speed and duplex, against what the adapter *and the link partner* support (e.g. the RTL8125
+      2.5GbE linking at 1000 Mb/s because the router/switch port advertises at most 1000);
+    - offloads, ring buffers, Energy-Efficient Ethernet;
+    - Wi-Fi signal, bitrate and band.
+  - **TCP and queueing settings:**
+    - congestion control, default qdisc and socket-buffer limits (`/proc/sys`);
+    - `tc -s qdisc` on every adapter (kind, drops, overlimits, requeues).
+  - **Router:** ping (latency, jitter, loss) and ARP of the default gateway.
+  - **Loopback stack:**
+    - iperf3 against a private server bound to 127.0.0.1 on a free port: TCP with 1 and 4 streams, and a UDP
+      flood (full run);
+    - an `ss -ti` sample mid-transfer (RTT, cwnd, delivery rate, retransmits);
+    - shows the kernel network stack's own ceiling against the link (145 Gbit/s vs 941 Mbit/s here).
+  - **Counters before vs after** (`ip -s link`, `ethtool -S`, `nstat -asz`, `tc -s`):
+    - errors, drops and retransmits during the test and since boot;
+    - real faults (CRC, frame, missed, FIFO, aborted) are separate from Linux's routine `rx_dropped` (unknown
+      protocols, unsubscribed multicast; 100k since boot here, which is normal).
+- **Consent for tests that can disrupt connectivity.** Asked once at the start with the install and sudo
+  questions, one test at a time, default no:
+  - **NIC self-test** (`ethtool -t <if> offline`): offered only if the driver supports it. Records the result,
+    any failing tests, and how long the link took to come back.
+  - **Latency emulation** (`tc netem` on `lo` at 20 / 50 ms RTT): measures whether one TCP connection can
+    fill the link at that distance.
+    - Refuses to touch `lo` if it already has a custom qdisc.
+    - The delay is removed right after each test, again at exit / Ctrl+C (new `cleanup.register_undo`), and
+      by a final check.
+
+  Flags: `--allow-disruptive` (agree in advance) and `--no-disruptive` (never). Without a terminal they're
+  skipped. Consent answers are listed in the Run plan.
+- **New findings:**
+  - link slower than both ends support, or below 1 Gb/s;
+  - half duplex;
+  - weak Wi-Fi on the route in use;
+  - backup default routes (here Wi-Fi, metric 600);
+  - FIFO qdisc;
+  - router latency or loss;
+  - kernel stack headroom;
+  - TCP unable to fill the link at an emulated RTT, with the buffer settings to change. Without the latency
+    test, an *estimate* labelled as such: your 4 MiB `tcp_wmem` max allows ~671 Mbit/s at 50 ms.
+- **New cross-checks:**
+  - TCP at each emulated RTT vs the socket-buffer ceiling (buffer / RTT);
+  - for the server test, NIC byte counters vs iperf3's payload plus framing and ACK overhead, and kernel
+    `TcpRetransSegs` vs iperf3's retransmits.
+- **Tools:**
+  - `iproute2` (`ip`, `ss`, `nstat`, `tc`) is the network component's required tool;
+  - `ethtool` is optional;
+  - `iw` is hardware-specific (Wi-Fi only);
+  - `iperf3` is used even without `--iperf`.
+- Network adapters (model, driver, link) are listed in the Hardware table.
+
+### Changed
+- The `net` component is part of every run (skip it with `--skip net`). It used to run only with `--iperf`.
+- The server phase is titled "Network to HOST (iperf3 server)" and its plan options are listed under
+  `remote.*`.
+
+## [0.3.1-2] - 2026-11-29
+
+Follow-up to the network run: log exactly which part of the network test failed, not a guess at why.
+
+### Changed
+- **The network test is logged step by step.** 0.3.1-1 turned the blocked ping into an info line that assumed a
+  firewall. Each step is now logged on its own: status (ok / failed / partial / skipped) plus the exact
+  evidence. Steps, lowest layer first:
+  - **Route to server:** source address, interface, and either the gateway or "local subnet".
+  - **ICMP echo (ping):** requests sent, replies, and ICMP errors returned. It distinguishes requests
+    *silently dropped* from requests *rejected*.
+  - **Link-layer neighbour (ARP):** the server's MAC address and neighbour state, which proves the machine is
+    on and on the LAN. Skipped when the server is behind a router or is this machine.
+  - **TCP connection to port 5201:** the exact local → remote socket. Failures are classified: *refused*
+    means nothing is listening; *no answer* means filtered or off.
+  - **Server identity:** the server's iperf3 version and OS, via `--get-server-output`. This needs the server
+    started with `iperf3 -s -J`; plain and `-V` servers don't send it, and the step says so.
+  - **iperf3 transfers:** one step per direction and stream count, with throughput and retransmits, or the
+    exact error. Transfers are skipped (not attempted) when the TCP connection failed.
+- **One finding per failed step** (warning), in three parts:
+  - **Evidence:** exactly what was sent and what came back.
+  - **Steps that worked.**
+  - **Likely meaning:** an interpretation, labelled as such. For a server that answers ARP/TCP but silently
+    drops echo requests, that's a host firewall rule. When the server reports Windows, the finding names the
+    Windows Defender Firewall rule involved ("File and Printer Sharing (Echo Request - ICMPv4-In)").
+- A failed step marks the network phase `partial` instead of `ok`. Steps aren't counted as tool failures in
+  Coverage.
+- New **Network test steps** section in the Markdown and HTML reports.
+- `--reanalyse` rebuilds the step log from a run's raw ping and iperf3 files. Steps that run didn't record
+  (ARP, server identity) are marked "not recorded by this run" rather than re-checked now and presented as
+  if they came from the run.
+
+### Fixed
+- Step findings are also reported when the server is this machine (they were skipped before).
+
+## [0.3.1-1] - 2026-11-29
+
+Patch from the first real network run (`results/2026-11-29_225805`, `--only net` against a gigabit server).
+
+### Verified
+- The network phase works end to end. Upload 927 / 938 Mbit/s (1 / 4 streams), download 934 / 934 Mbit/s:
+  98-100% of a gigabit link's 941 Mbit/s TCP maximum, with 0 retransmits.
+
+### Fixed
+- **False "Packet loss to the server: 100%" warning.** The server's firewall drops ping (ICMP), while iperf3's
+  TCP traffic went through at full speed.
+  - No replies at all is no longer recorded as packet loss.
+  - If iperf3 reaches the server, the report says the server doesn't answer ping (info). If not, it says to
+    check the address and that `iperf3 -s` is running.
+- **Cooldown compared across unrelated runs.** A network-only run's cooldown was compared with a full run's
+  post-GPU-stress cooldown (GPU edge "-32%"). Cooldown now records which components ran before it and is only
+  compared with runs of the same kind.
+- **The previous run used for "vs last run"** now prefers the most recent run with the same mode *and* the same
+  components. It falls back to same mode, then any run.
+
+### Added
+- **Latency from TCP round-trip times** (Linux reports these for iperf3 uploads), so latency is measured even
+  when ping is blocked:
+  - idle RTT (minimum);
+  - RTT under load, for 1 and 4 streams.
+
+  This run: 1.12 ms idle, 1.14 ms at full single-stream load, 2.71 ms with 4 streams.
+- **Bufferbloat warning** when latency under load is more than 30 ms above idle, with the usual fix (SQM /
+  fq_codel on the router).
+- `--reanalyse` re-reads ping and iperf3 raw output with these rules.
+
+## [0.3.1] - 2026-11-29
+
+Review of the first clean full run on 0.3.0-1 (`results/2026-11-29_213735`), and the network phase brought up
+to the same standard as the rest before its first real test.
+
+### Verified
+- A full run on 0.3.0-1 completed unattended, with no throttling verdict. Every installed tool `ran` in
+  Coverage. All results within about 0.5% of the previous full run.
+
+### Added
+- **Network phase rebuilt.** It was still at its 0.1 state: one 10 s single-stream test each way.
+  - **Run plan:** finds the interface the kernel routes to the server through, plus its negotiated link speed,
+    MTU and whether it's Wi-Fi. From these it works out the link's TCP maximum (941 Mbit/s on gigabit with MTU
+    1500, after Ethernet/IP/TCP overhead).
+  - **ping:** latency, max latency, jitter and packet loss. 30 samples on a full run, 10 on quick.
+  - **iperf3:** upload and download with 1 stream (one connection) and, on a full run, 4 parallel streams (what
+    the link can carry). 30 s each (10 s quick), ignoring the first 2 s of TCP ramp-up.
+  - **Reliability:** retries if the server is still busy from the previous test. Each test gets its own raw
+    file. A failed direction is recorded without losing the others.
+  - **Findings:** a direction at or above 85% of the TCP maximum is "reaches link speed"; below that is a
+    warning with likely causes. Also warns on:
+    - a wired link negotiated below 1000 Mb/s (cable or port);
+    - over 1000 TCP retransmits;
+    - packet loss;
+    - a server that is this machine (loopback).
+  - **Cross-check:** iperf3 results against the link's TCP ceiling. A value above it means the traffic didn't
+    go over that link.
+
+### Fixed
+- **Percentage results compared as percent-of-percent.** stress-ng "throughput change" going from 0.13% to 1.49%
+  showed as "+1033%". Results measured in % now show their change in points (`+1.4 pts`).
+- **Low-confidence results got better/worse arrows.** sysbench's single-thread random 4K read varies ±30% from
+  run to run. Low-confidence results now show the change without ▲/▼.
+- **Drive results never compared with older runs.** `--reanalyse` now fills in the drive phases' missing
+  settings from the run plan and the recorded test file, so 0.3 runs compare drive results against 0.2 runs.
+- Plan lists were joined with "x" like a resolution (streams `1x4`). They are now `1, 4`.
+
+## [0.3.0-1] - 2026-11-29
+
+Patch from the first quick run of 0.3.0 (`results/2026-11-29_204843`).
+
+### Fixed
+- **GPU still reported as throttling.** With clpeak now running only the graphics card, the compute phase is
+  short and the RX 7800 XT spends half of it at its ~90 °C hotspot target. The `TEMP_HOTSPOT` flag was set in
+  50% of samples, which tripped the "frequent = throttling" rule. But the clock was the same with and without
+  the flag: 2536 MHz flagged vs 2529 MHz unflagged, at the same load.
+  - Throttling now means performance actually lost: a measured clock cost over 5%, or a temperature within
+    5 °C of critical.
+  - How often the flag is set only decides the verdict when the clock cost can't be measured, which needs at
+    least 5 loaded samples with the flag and 5 without.
+  - The warning now says whether clocks dropped at all ("Clocks did not drop while the flag was set, so no
+    performance was lost").
+
+### Verified
+- A `--quick` run on 0.3.0 completed unattended. clpeak 3 ran on the graphics card only, through Vulkan and
+  OpenCL. Coverage shows every tool ran.
 
 ## [0.3.0] - 2026-11-29
 
@@ -195,12 +387,14 @@ fixes in between. Status:
 | Criterion | Vision | Status |
 |---|---|---|
 | Full run completes unattended: no windows, dashboards or prompts after start | 1 | ✅ verified in 0.2 / 0.3 |
-| Every installed tool `ran` in Coverage: no `failed` or `NOT RUN` | 2, 3 | ⏳ clpeak 3 path verified on its own, not yet in a full run |
-| No false throttling verdicts; every warning explains itself | 5 | ⏳ needs a clean full run on 0.3 |
+| Every installed tool `ran` in Coverage: no `failed` or `NOT RUN` | 2, 3 | ✅ quick + full run on 0.3.0-1 |
+| No false throttling verdicts; every warning explains itself | 5 | ✅ full run on 0.3.0-1 |
 | Cross-checks agree, or the disagreement is explained (STREAM vs sysbench is expected) | 4 | ✅ |
-| `--quick` run verified on the current version | 2 | ⏳ last verified on 0.2 |
+| `--quick` run verified on the current version | 2 | ✅ verified on 0.3.0 |
 | Run with RAM at its rated speed (EXPO on), with the comparison showing the gain | 4 | ⏳ waiting on the BIOS change |
-| Network phase (`--iperf`) tested against a real server | 2 | ⏳ never run |
+| Local network phase in a full run, with ethtool installed | 2, 7 | ⏳ verified on 0.4.0 in quick runs without ethtool |
+| Consent prompt on a terminal: each disruptive test asked separately, declining works, `lo` is clean afterwards (incl. Ctrl+C during the latency test) | 7 | ⏳ not run yet (needs your terminal and sudo) |
+| Network phase (`--iperf`) tested against a real server | 2 | ✅ verified on 0.3.1 (gigabit, wired) |
 | Required-tool decline path (exit 1, nothing written) re-tested on the current version | 6 | ⏳ last verified on 0.1 |
 | No temporary files left in /tmp or on any tested drive after a run, including after Ctrl+C | 6 | ✅ normal exit / ⏳ Ctrl+C on 0.3 |
 

@@ -65,6 +65,7 @@ class Phase:
 
 class Context:
     def __init__(self, args, tools, hw, sampler, work_dir, raw_dir, on_change):
+        self.consent: dict = {}
         self.args = args
         self.tools = tools
         self.hw = hw

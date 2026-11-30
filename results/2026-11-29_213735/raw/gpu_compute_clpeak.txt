@@ -1,0 +1,99 @@
+$ /usr/bin/clpeak --devices vulkan:0,opencl:0 --single-precision-compute --half-precision-compute --global-memory-bandwidth --double-precision-compute --mixed-precision-compute --int8-dot-product-compute --matrix-compute --transfer-bandwidth
+# exit=0 timed_out=False
+Backend: Vulkan
+  Device 0: AMD Radeon RX 7800 XT (RADV NAVI32)
+    Driver version   : 26.2.5
+    API version      : 1.4.354
+    VRAM             : 16368 MB
+    Compute units    : 60
+
+    Single-precision compute
+      float    : 34.4 TFLOPS
+      float2   : 39.0 TFLOPS
+      float4   : 32.7 TFLOPS
+
+    Half-precision compute fp16xfp16+fp16
+      half     : 37.3 TFLOPS
+      half2    : 38.5 TFLOPS
+      half4    : 38.8 TFLOPS
+
+    Double-precision compute
+      double   : 621 GFLOPS
+      double2  : 636 GFLOPS
+      double4  : 634 GFLOPS
+
+    Mixed-precision compute fp16xfp16+fp32
+      mp       : 38.6 TFLOPS
+      mp2      : 39.0 TFLOPS
+      mp4      : 32.6 TFLOPS
+
+    INT8 dot-product compute
+      int8_dp  : 69.6 TOPS
+      int8_dp2 : 69.6 TOPS
+      int8_dp4 : 69.7 TOPS
+
+    Cooperative matrix
+      fp16     : 72.9 TFLOPS
+      fp16 f16acc : 71.0 TFLOPS
+      int8        : 73.4 TOPS
+
+    Global memory bandwidth
+      float    : 550 GB/s
+      float2   : 560 GB/s
+      float4   : 557 GB/s
+
+    Transfer bandwidth
+      h2d      : 28.1 GB/s
+      d2h      : 27.2 GB/s
+
+Backend: OpenCL
+  Platform 0: rusticl
+    Device 0: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)
+      Driver version   : 26.2.5-arch1.1
+      Compute units    : 60
+      Clock frequency  : 2124 MHz
+
+      Single-precision compute
+        float    : 32.4 TFLOPS
+        float2   : 36.7 TFLOPS
+        float4   : 30.9 TFLOPS
+        float8   : 36.3 TFLOPS
+        float16  : 32.7 TFLOPS
+
+      Half-precision compute
+        half     : 23.0 TFLOPS
+        half2    : 36.5 TFLOPS
+        half4    : 36.9 TFLOPS
+        half8    : 37.1 TFLOPS
+        half16   : 35.7 TFLOPS
+
+      Mixed-precision compute fp16xfp16+fp32
+        mp       : 35.8 TFLOPS
+        mp2      : 26.6 TFLOPS
+        mp4      : 21.0 TFLOPS
+        mp8      : 29.1 TFLOPS
+        mp16     : 27.2 TFLOPS
+
+      INT8 dot-product compute
+        int8_dp  : 65.9 TOPS
+        int8_dp2 : 66.1 TOPS
+        int8_dp4 : 66.8 TOPS
+        int8_dp8 : 62.9 TOPS
+        int8_dp16 : 61.8 TOPS
+
+      Global memory bandwidth
+        float    : 518 GB/s
+        float2   : 537 GB/s
+        float4   : 543 GB/s
+        float8   : 557 GB/s
+        float16  : 558 GB/s
+
+      Transfer bandwidth
+        h2d_pinned : 20.8 GB/s
+        d2h_pinned : 12.2 GB/s
+
+
+# --- stderr ---
+=== Rusticl warning: Patched Mesa libclc not detected. Upstream libclc may contain known bugs or breaking changes and isn't guaranteed to work reliably. Please visit https://gitlab.freedesktop.org/karolherbst/mesa-libclc for more information. ===
+
+

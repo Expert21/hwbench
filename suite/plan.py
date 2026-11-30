@@ -7,6 +7,8 @@ options were chosen and why. Full runs pick the most thorough options the hardwa
 
 from __future__ import annotations
 
+import glob
+import json
 import os
 import re
 
@@ -153,6 +155,127 @@ def gpu_plan(hw, specs: dict, tools, quick: bool) -> dict:
     return p
 
 
+def net_route(host: str) -> dict:
+    """Interface, link speed and type used to reach host (from `ip route get` + sysfs)."""
+    from .util import run
+    out: dict = {"iface": None, "link_mbps": None, "wireless": False, "local": False}
+    r = run(["ip", "route", "get", host], timeout=5)
+    m = re.search(r"\bdev\s+(\S+)", r.stdout or "")
+    if not m:
+        return out
+    iface = out["iface"] = m.group(1)
+    out["local"] = iface == "lo" or r.stdout.startswith("local ")
+    out["wireless"] = os.path.isdir(f"/sys/class/net/{iface}/wireless")
+    try:
+        sp = int(open(f"/sys/class/net/{iface}/speed").read().strip())
+        out["link_mbps"] = sp if sp > 0 else None
+    except (OSError, ValueError):
+        pass
+    try:
+        out["mtu"] = int(open(f"/sys/class/net/{iface}/mtu").read().strip())
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def physical_nics() -> list[dict]:
+    """Real network adapters (have a backing device): name, wired/Wi-Fi, state, driver."""
+    out = []
+    for path in sorted(glob.glob("/sys/class/net/*")):
+        name = os.path.basename(path)
+        if not os.path.exists(os.path.join(path, "device")):
+            continue   # lo, bridges, veth, tun ...
+        drv = os.path.basename(os.path.realpath(os.path.join(path, "device", "driver")))
+        try:
+            state = open(os.path.join(path, "operstate")).read().strip()
+        except OSError:
+            state = "unknown"
+        out.append({"name": name, "wireless": os.path.isdir(os.path.join(path, "wireless")),
+                    "state": state, "driver": drv,
+                    "pci": os.path.basename(os.path.realpath(os.path.join(path, "device")))})
+    return out
+
+
+def default_route() -> dict:
+    """The default route the kernel actually uses (lowest metric), plus any others."""
+    from .util import run
+    r = run(["ip", "-j", "route", "show", "default"], timeout=5)
+    try:
+        routes = json.loads(r.stdout) if r.ok else []
+    except ValueError:
+        routes = []
+    routes = [x for x in routes if x.get("gateway") and x.get("dev")]
+    routes.sort(key=lambda x: x.get("metric", 0))
+    if not routes:
+        return {}
+    best = routes[0]
+    return {"gateway": best["gateway"], "dev": best["dev"], "metric": best.get("metric", 0),
+            "others": [{"gateway": x["gateway"], "dev": x["dev"], "metric": x.get("metric", 0)}
+                       for x in routes[1:]]}
+
+
+def _tcp_max(link_mbps: int, mtu: int) -> int:
+    # TCP payload (MTU - 52 B IP/TCP headers+timestamps) per MTU + 38 B Ethernet framing
+    return round(link_mbps * (mtu - 52) / (mtu + 38))
+
+
+def net_plan(args, quick: bool, tools) -> dict:
+    """Local tests always (this PC + its default gateway); a server test only with --iperf HOST."""
+    p: dict = {}
+    nics = physical_nics()
+    _why(p, "interfaces", [n["name"] for n in nics], "physical network adapters (virtual bridges / lo excluded)")
+    rt = default_route()
+    if rt:
+        dev = rt["dev"]
+        _why(p, "default_iface", dev, f"lowest-metric default route (metric {rt['metric']})" +
+             ("; also: " + ", ".join(f"{o['dev']} metric {o['metric']}" for o in rt["others"])
+              if rt["others"] else ""))
+        _why(p, "gateway", rt["gateway"], "your router; the only machine the local test sends packets to "
+                                          "(ping + ARP). Nothing goes past it")
+        rr = net_route(rt["gateway"])
+        if rr.get("link_mbps") and not rr.get("wireless"):
+            _why(p, "link_mbps", rr["link_mbps"], f"negotiated speed of {dev}")
+            _why(p, "tcp_max_mbps", _tcp_max(rr["link_mbps"], rr.get("mtu") or 1500),
+                 "best possible TCP throughput on that link after Ethernet/IP/TCP overhead")
+        p["wireless"] = rr.get("wireless", False)
+        if rt.get("others"):
+            p["other_routes"] = rt["others"]
+    else:
+        p.setdefault("why", {})["gateway"] = "no default route: gateway tests skipped"
+    _why(p, "gateway_pings", 10 if quick else 50, "LAN latency / jitter / loss samples (0.2 s apart)")
+    _why(p, "loopback_secs", 5 if quick else 15,
+         "iperf3 against a private server on 127.0.0.1: the kernel network stack's own speed limit")
+    _why(p, "loopback_streams", [1] if quick else [1, 4], "single connection, then parallel streams (full run)")
+    _why(p, "loopback_udp", not quick, "UDP flood on loopback: shows socket buffer overflows (full run)")
+    _why(p, "netem_rtts", [20] if quick else [20, 50],
+         "emulated round-trip times for the latency test (needs consent + root): can TCP's buffers fill "
+         "your link over a long-distance connection?")
+    _why(p, "netem_secs", 10 if quick else 15, "per emulated latency")
+    if getattr(args, "iperf", None):
+        p["remote"] = remote_plan(args, quick)
+    return p
+
+
+def remote_plan(args, quick: bool) -> dict:
+    host = args.iperf
+    rt = net_route(host)
+    p: dict = {"host": host}
+    _why(p, "iface", rt["iface"], "interface the kernel routes to the server through")
+    if rt.get("link_mbps"):
+        mtu = rt.get("mtu") or 1500
+        _why(p, "link_mbps", rt["link_mbps"], f"negotiated link speed of {rt['iface']} (sysfs)")
+        _why(p, "tcp_max_mbps", _tcp_max(rt["link_mbps"], mtu), f"best possible TCP throughput on a "
+             f"{rt['link_mbps']} Mb/s link with MTU {mtu} after Ethernet/IP/TCP overhead")
+    _why(p, "wireless", rt["wireless"], "Wi-Fi speed varies with signal; no fixed ceiling" if rt["wireless"]
+         else "wired link")
+    p["local"] = rt["local"]
+    _why(p, "secs", 10 if quick else 30, "per direction and stream count; first 2 s (TCP ramp-up) omitted")
+    _why(p, "streams", [1] if quick else [1, 4],
+         "1 stream = one connection's speed; 4 parallel streams = what the link can carry (full run)")
+    _why(p, "ping_count", 10 if quick else 30, "latency / jitter / packet loss samples")
+    return p
+
+
 def build(hw, specs: dict, tools, args) -> dict:
     quick = bool(args.quick)
     comps = args.components
@@ -166,28 +289,40 @@ def build(hw, specs: dict, tools, args) -> dict:
         plan["disk"] = disk_plan(args, quick, ram)
     if "gpu" in comps and hw.gpus:
         plan["gpu"] = gpu_plan(hw, specs, tools, quick)
+    if "net" in comps:
+        plan["net"] = net_plan(args, quick, tools)
     return plan
 
 
 def summary_rows(plan: dict) -> list[tuple[str, str, str]]:
     """(component, option, 'value - why') rows for the reports."""
     rows = []
-    for comp in ("cpu", "mem", "disk", "gpu"):
+    for comp in ("cpu", "mem", "disk", "gpu", "net"):
         p = plan.get(comp)
         if not p:
             continue
         why = p.get("why", {})
         for k, v in p.items():
-            if k in ("why",):
+            if k in ("why", "local", "wireless"):
                 continue
             if k == "targets":
                 for t in v:
                     val = t["path"] or "skipped"
                     rows.append((comp, f"drive {'/'.join(t.get('disks') or [])}", f"{val} - {t.get('why') or t.get('skip')}"))
                 continue
-            if k == "gravitymark_modes":
+            if isinstance(v, dict):
+                sub_why = v.get("why", {})
+                for kk, vv in v.items():
+                    if kk in ("why", "local"):
+                        continue
+                    vv = ", ".join(map(str, vv)) if isinstance(vv, list) else vv
+                    rows.append((comp, f"{k}.{kk}", f"{vv}" + (f" - {sub_why[kk]}" if kk in sub_why else "")))
+                continue
+            if k == "other_routes":
+                v = "; ".join(f"{o['dev']} via {o['gateway']} (metric {o['metric']})" for o in v)
+            elif k == "gravitymark_modes":
                 v = ", ".join(m["name"] for m in v)
             elif isinstance(v, list):
-                v = "x".join(map(str, v)) if all(isinstance(x, int) for x in v) else ", ".join(map(str, v))
+                v = "x".join(map(str, v)) if k in ("resolution", "vkmark_size") else ", ".join(map(str, v))
             rows.append((comp, k, f"{v}" + (f" - {why[k]}" if k in why else "")))
     return rows

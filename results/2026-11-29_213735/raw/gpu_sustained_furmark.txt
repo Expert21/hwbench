@@ -1,0 +1,24 @@
+$ /usr/bin/furmark --demo furmark-vk --max-time 300 --width 2560 --height 1440 --no-score-box --no-osi --title-bar 0
+# exit=1 timed_out=False
+[ Demo Quick Stats ]
+- demo                 : FurMark (VK) (built-in: YES)
+- renderer             : AMD Radeon RX 7800 XT (RADV NAVI32)
+- 3D API               : Vulkan 1.4.354
+- resolution           : 1261x688
+- antialiasing         : Off
+- frames               : 124464
+- duration             : 300002 ms (0d 00:05:00)
+- FPS (min/avg/max)    : 404 / 415 / 431
+- GPU 0:  [1002-13C0]
+  .max temperature: 41�C
+  .max usage: 0%
+  .max core clock: 600 MHz
+  .min core clock: 600 MHz
+- GPU 1: XFX RX 7800 XT Merc 319 [1002-747E]
+  .max temperature: 61�C
+  .max usage: 100%
+  .max core clock: 1881 MHz
+  .min core clock: 1763 MHz
+
+
+

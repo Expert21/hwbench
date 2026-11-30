@@ -1,0 +1,32 @@
+$ /usr/bin/7z b
+# exit=0 timed_out=False
+
+7-Zip 26.04 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-10-05
+ 64-bit locale=en_US.UTF-8 Threads:16 OPEN_MAX:65536, ASM
+
+Compiler:  ver:16.2.1 20260810 GCC 16.2.1 : SSE2
+Linux : 7.2.15-4-omarchy : #1 SMP PREEMPT_DYNAMIC Sun, 22 Nov 2026 15:33:45 +0000 : x86_64
+PageSize:4KB HPS:2MB THPS:2MB THP:always hwcap:2 hwcap2:2
+AMD Ryzen 7 9700X 8-Core Processor
+(B40F40)  (LP)
+
+1T CPU Freq (MHz):  5527  5535  5553  5559  5559  5559  5558
+8T CPU Freq (MHz): 800% 5534   795% 5483  
+16T CPU Freq (MHz): 1382% 4639   1505% 5044  
+
+RAM size:   30979 MB (LP),  # CPU hardware threads:  16
+RAM usage:   3559 MB (LP),  # Benchmark threads:     16
+
+                       Compressing  |                  Decompressing
+Dict     Speed Usage    R/U Rating  |      Speed Usage    R/U Rating
+         KiB/s     %   MIPS   MIPS  |      KiB/s     %   MIPS   MIPS
+
+22:     112475  1436   7618 109417  |    1508357  1523   8445 128617
+23:     104643  1434   7436 106619  |    1446232  1515   8261 125109
+24:      99515  1405   7615 106999  |    1446147  1542   8228 126888
+25:      98038  1407   7957 111936  |    1375322  1510   8103 122363
+----------------------------------  | ------------------------------
+Avr:    103668  1421   7656 108743  |    1444014  1522   8259 125744
+Tot:            1472   7958 117244
+
+

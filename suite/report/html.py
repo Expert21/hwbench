@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import json
 
-from .md import hardware_rows, friendly_col, _fmt, _delta
+from .md import hardware_rows, friendly_col, _fmt, _delta, STEP_ICON
 from ..plan import summary_rows
 
 CHARTS = [
@@ -92,6 +92,7 @@ details summary{cursor:pointer;color:var(--text-secondary)}
 <div class="card"><table><thead><tr><th>Phase</th><th>Tool</th><th>Metric</th><th style="text-align:right">Result</th><th style="text-align:right">vs last run</th></tr></thead>
 <tbody>__RESULTS__</tbody></table>__PREV__</div>
 
+__NETSTEPS__
 <h2>Cross-checks</h2>
 <p class="note">When several tools measure the same thing they're compared here. ★ = most trustworthy source, ✖ = physically impossible for this hardware.</p>
 __CROSS__
@@ -322,11 +323,23 @@ def render(data: dict, samples: list[dict]) -> str:
     }
     payload = json.dumps(js, separators=(",", ":")).replace("</", "<\\/")
 
+    net_html = ""
+    for ph in data.get("phases", []):
+        steps = (ph.get("extra") or {}).get("steps")
+        if steps:
+            rows = "".join(
+                f"<tr><td>{i}</td><td>{_e(s['step'])}</td>"
+                f"<td class='{'down' if s['status'] in ('failed', 'partial') else 'up' if s['status'] == 'ok' else 'note'}'>"
+                f"{_e(STEP_ICON.get(s['status'], s['status']))}</td><td>{_e(s['evidence'])}</td></tr>"
+                for i, s in enumerate(steps, 1))
+            net_html += (f"<h2>Network test steps</h2><p class='note'>{_e(ph['title'])}: each part of the test on "
+                         "its own, lowest layer first.</p><div class='card'><table><thead><tr><th>#</th><th>Step"
+                         f"</th><th>Result</th><th>Evidence</th></tr></thead><tbody>{rows}</tbody></table></div>")
     out = TEMPLATE
     for k, v in {"__TITLE__": _e(title), "__SUBTITLE__": _e(sub), "__VERDICT__": verdict,
                  "__FINDINGS__": "".join(frows), "__HARDWARE__": hw, "__RESULTS__": "".join(rrows),
                  "__PREV__": prev, "__STATS__": "".join(stat_html), "__TOOLS__": trows,
                  "__CROSS__": "".join(cross) or "<div class='card note'>No overlapping measurements.</div>",
-                 "__COVERAGE__": cov, "__PLAN__": plan_html}.items():
+                 "__COVERAGE__": cov, "__PLAN__": plan_html, "__NETSTEPS__": net_html}.items():
         out = out.replace(k, v)
     return out.replace("__DATA__", payload)

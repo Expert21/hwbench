@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import signal
@@ -24,7 +25,7 @@ sys.path.insert(0, HERE)
 
 from suite import VERSION, cleanup, crosscheck as CC, hw as HW, installer, plan as PLAN, specs as SPECS, throttle  # noqa: E402
 from suite import tools as T  # noqa: E402
-from suite.bench import cpu, disk, gpu, mem, net  # noqa: E402
+from suite.bench import cpu, disk, gpu, mem, net, netlocal  # noqa: E402
 from suite.report import html as HTML, md as MD  # noqa: E402
 from suite.report.json_out import atomic_write, write_json, previous_run, compare  # noqa: E402
 from suite.runner import Context, ReportWriter, guarded, build_coverage  # noqa: E402
@@ -43,7 +44,13 @@ def parse_args(argv=None):
     p.add_argument("--quick", action="store_true", help="shorter tests (~8-10 min instead of ~20-30)")
     p.add_argument("--only", metavar="LIST", help=f"comma list of components to run ({','.join(COMPONENTS)})")
     p.add_argument("--skip", metavar="LIST", help="comma list of components to skip")
-    p.add_argument("--iperf", metavar="HOST", help="run iperf3 network test against an iperf3 server")
+    p.add_argument("--iperf", metavar="HOST",
+                   help="also test against this iperf3 server (start it with `iperf3 -s -J`); without it the "
+                        "network test is local only: this PC and its default gateway")
+    p.add_argument("--allow-disruptive", action="store_true",
+                   help="agree in advance to tests that can briefly disrupt connectivity (NIC self-test, "
+                        "latency emulation on lo) instead of being asked")
+    p.add_argument("--no-disruptive", action="store_true", help="never run tests that can disrupt connectivity")
     p.add_argument("--disk-path", default=None,
                    help="benchmark only the drive holding this directory (default: full runs test every "
                         "drive with a writable mount; quick runs test the drive holding this folder)")
@@ -75,10 +82,10 @@ def parse_args(argv=None):
     bad = comps - set(COMPONENTS)
     if bad:
         p.error(f"unknown component(s): {', '.join(sorted(bad))}")
-    if not a.iperf:
-        comps.discard("net")
-    elif "net" not in comps and not a.skip:
-        comps.add("net")
+    if a.iperf and "net" not in comps and not a.skip:
+        comps.add("net")   # --iperf HOST implies the network component
+    if a.allow_disruptive and a.no_disruptive:
+        p.error("--allow-disruptive and --no-disruptive contradict each other")
     a.components = comps
 
     a.overrides = {}
@@ -113,14 +120,67 @@ def print_gpus(hw) -> None:
                   "graphics card.\n  All GPU benchmarks and GPU charts use the graphics card."))
 
 
-def setup_sudo(args, tools) -> bool:
-    root_tools = [t.key for t in tools if t.needs_root and t.available]
+DISRUPTIVE = {
+    "nic_selftest": "NIC hardware self-test (ethtool -t {ifaces} offline): runs the network card's built-in "
+                    "diagnostics. The link usually drops for a few seconds, so downloads, calls or SSH "
+                    "sessions may stall or disconnect. Needs root.",
+    "netem": "Latency emulation (tc netem on lo, ~{secs} s): adds {rtts} ms of artificial round-trip delay "
+             "to this PC's loopback interface to test TCP over long distances. While it runs, programs "
+             "talking to local services (127.0.0.1) are slowed by the same delay; your real network is "
+             "not touched. Removed automatically, even on Ctrl+C. Needs root.",
+}
+
+
+def setup_consent(args, tools, plan) -> dict:
+    """Ask, once at the start, before any test that can disrupt connectivity. Default: no."""
+    from suite.bench.netlocal import nic_supports_test
+    out: dict = {}
+    if "net" not in args.components:
+        return out
+    np = plan.get("net") or {}
+    eth = T.avail(tools, "ethtool")
+    offered = {}
+    if eth:
+        sup = [i for i in np.get("interfaces", []) if nic_supports_test(eth, i)]
+        if sup:
+            offered["nic_selftest"] = DISRUPTIVE["nic_selftest"].format(ifaces=", ".join(sup))
+        else:
+            out["nic_selftest"] = {"granted": False, "why": "not offered: no adapter's driver supports the "
+                                                            "ethtool self-test"}
+    else:
+        out["nic_selftest"] = {"granted": False, "why": "not offered: ethtool not installed"}
+    has_netem = run(["modinfo", "-n", "sch_netem"], timeout=5).ok or os.path.exists("/sys/module/sch_netem")
+    if T.avail(tools, "iproute2") and T.avail(tools, "iperf3") and has_netem:
+        rtts = np.get("netem_rtts") or [20]
+        offered["netem"] = DISRUPTIVE["netem"].format(
+            rtts=" / ".join(map(str, rtts)), secs=len(rtts) * (int(np.get("netem_secs") or 15) + 5))
+    else:
+        out["netem"] = {"granted": False, "why": "not offered: needs iperf3, tc and the sch_netem kernel module"}
+    if not offered:
+        return out
+    if args.no_disruptive:
+        return {**out, **{k: {"granted": False, "why": "declined with --no-disruptive"} for k in offered}}
+    if args.allow_disruptive:
+        return {**out, **{k: {"granted": True, "why": "agreed with --allow-disruptive"} for k in offered}}
+    if not is_tty():
+        return {**out, **{k: {"granted": False, "why": "no terminal to ask for consent (use --allow-disruptive)"}
+                          for k in offered}}
+    print(bold("\nTests that can disrupt connectivity") + dim("  (each is off unless you say yes)"))
+    for k, text in offered.items():
+        yes = ask(text + " Run it?", "yn", "n") == "y"
+        out[k] = {"granted": yes, "why": "you agreed at the start of the run" if yes else
+                  "you declined at the start of the run"}
+    return out
+
+
+def setup_sudo(args, tools, extra: list[str] | None = None) -> bool:
+    root_tools = [t.key for t in tools if t.needs_root and t.available] + (extra or [])
     if not root_tools or args.no_sudo:
         return False
     if run(["sudo", "-n", "true"], timeout=5).ok:
         ok = True
-    elif is_tty() and ask(f"{', '.join(root_tools)} need root for extra detail (RAM sticks, drive health, "
-                          "CPU power). Use sudo?", "yn", "y") == "y":
+    elif is_tty() and ask(f"{', '.join(root_tools)} need root (RAM sticks, drive health, CPU power, the "
+                          "network tests you agreed to). Use sudo?", "yn", "y") == "y":
         ok = subprocess.call(["sudo", "-v"]) == 0
     else:
         ok = False
@@ -136,6 +196,8 @@ def setup_sudo(args, tools) -> bool:
 def idle_phase(ctx, name: str, title: str, secs: float) -> None:
     with ctx.phase(name, "system", title) as ph:
         ph.extra["no_results_expected"] = True
+        if name == "cooldown":   # how hot things start depends on which benchmarks ran before it
+            ph.extra["settings"] = {"after": ",".join(sorted(ctx.args.components)), "secs": int(secs)}
         end = time.monotonic() + secs
         while time.monotonic() < end:
             time.sleep(0.5)
@@ -255,6 +317,8 @@ def _reparse(data: dict, raw_dir: str) -> None:
             ph.setdefault("extra", {})["vendor_monitor"] = G.monitor_findings(raw_dir, ph["name"], gpci)
         if ph.get("component") == "disk" and "job" not in ph.get("extra", {}):
             ph.setdefault("extra", {})["job"] = ph["name"].rsplit("_", 1)[-1]
+        if ph["name"] == "net" and not (ph.get("extra") or {}).get("steps"):
+            _reparse_net(ph, raw_dir, add)
         tgt = (ph.get("extra") or {}).get("target")
         if ph.get("component") == "disk" and tgt and tgt.get("path") and "stack" not in tgt \
                 and os.path.isdir(tgt["path"]):
@@ -276,6 +340,83 @@ def _reparse(data: dict, raw_dir: str) -> None:
                     "re-parsed clpeak 3.x output; this run's clpeak also benchmarked the iGPU and CPU "
                     "(fixed: now only the graphics card runs)"]
                 ph["status"] = "ok"
+
+
+def _raw_result(path: str):
+    """Last command recorded in a raw/<name>.txt file -> CmdResult."""
+    from suite.util import CmdResult
+    txt = open(path, errors="replace").read()
+    blocks = txt.split("\n$ ")
+    last = blocks[-1].lstrip("$ ")
+    m = re.match(r"(.*)\n# exit=(-?\d+) timed_out=(\w+)\n", last)
+    if not m:
+        return CmdResult([], 1, last, "")
+    body = last[m.end():]
+    out, _, err = body.partition("\n# --- stderr ---\n")
+    return CmdResult(m.group(1).split(), int(m.group(2)), out, err, timed_out=m.group(3) == "True")
+
+
+def _reparse_net(ph: dict, raw_dir: str, add) -> None:
+    """Rebuild the step log of a network phase from its raw files (runs made before steps existed)."""
+    from suite.bench import net as NET
+
+    class _P:   # the bits of a Phase the net helpers use
+        extra = {"steps": []}
+
+        def add(self, metric, value, unit, tool, better="higher"):
+            add(ph, metric, value, unit, tool, better)
+    P = _P()
+    P.extra = {"steps": []}
+    host = (ph.get("extra", {}).get("settings") or {}).get("host") or ph["title"].rsplit(" ", 1)[-1]
+    rt = ph.get("extra", {}).get("route") or {}
+    NET._step(P, "route", "Route to server", "ok" if rt.get("iface") else "skipped",
+              f"via {rt['iface']} (from the run plan; gateway not recorded by this run)" if rt.get("iface")
+              else "not recorded by this run")
+    ping_raw = os.path.join(raw_dir, "net_ping.txt")
+    if os.path.exists(ping_raw):
+        ph["results"] = [r for r in ph["results"] if r["tool"] != "ping"]   # re-derived below
+
+        class _C:
+            def exec(self, *a, **k):
+                return _raw_result(ping_raw)
+        NET._ping_step(_C(), P, host, 0)
+    NET._step(P, "arp", "Link-layer neighbour (ARP)", "skipped", "not recorded by this run (added in 0.3.1-2)")
+    first = True
+    for fn in sorted(os.listdir(raw_dir), key=lambda f: (int(re.sub(r"\D", "", f) or 0), "download" in f)):
+        m = re.match(r"net_iperf3_(upload|download)_(\d+)\.txt$", fn)
+        if not m:
+            continue
+        r = _raw_result(os.path.join(raw_dir, fn))
+        try:
+            data = json.loads(r.stdout[r.stdout.index("{"):r.stdout.rindex("}") + 1])
+        except ValueError:
+            data = {}
+        label, n = m.group(1), int(m.group(2))
+        tag = "1 stream" if n == 1 else f"{n} streams"
+        if first:
+            first = False
+            if NET._connect_step(P, host, data, data.get("error") or "", r):
+                si = NET.server_info(data)
+                NET._step(P, "server_info", "Server identity", "ok" if si.get("system") else "skipped",
+                          f"{si.get('version')} on {si['system']}" if si.get("system") else
+                          "not requested by this run (added in 0.3.1-2), so the server's OS is unknown",
+                          os=NET.server_os(si.get("system")))
+                ph["extra"]["server_os"] = NET.server_os(si.get("system"))
+        end = data.get("end") or {}
+        rx = (end.get("sum_received") or {}).get("bits_per_second")
+        retr = (end.get("sum_sent") or {}).get("retransmits")
+        NET._step(P, f"iperf3_{label}_{n}", f"iperf3 {label}, {tag}", "ok" if rx else "failed",
+                  (f"{rx / 1e6:.0f} Mbit/s" + (f", {retr} retransmits" if retr is not None else "")) if rx
+                  else (data.get("error") or r.describe_failure() or "no result"))
+        if label == "upload" and rx:
+            NET.tcp_rtt(P.add, end, tag)
+    ph["extra"]["steps"] = P.extra["steps"]
+    bad = [s["step"] for s in P.extra["steps"] if s["status"] == "failed"]
+    ph["notes"] = [n for n in ph["notes"] if "ping" not in n and not n.startswith("failed step")]
+    if bad:
+        ph["notes"].append("failed step(s): " + ", ".join(bad) + " - see Network test steps")
+        if ph.get("status") == "ok":
+            ph["status"] = "partial"
 
 
 def reanalyse(run_dir: str, args) -> int:
@@ -312,7 +453,16 @@ def reanalyse(run_dir: str, args) -> int:
         elif ph["name"] == "mem" and plan.get("mem"):
             ex["settings"] = {"stream_elements": plan["mem"].get("stream_elements"),
                               "sysbench_secs": plan["mem"].get("sysbench_secs")}
-    prev = previous_run(os.path.dirname(run_dir), run_dir, bool(data.get("meta", {}).get("quick")), older_only=True)
+        elif ph["name"] == "cooldown":
+            ex["settings"] = {"after": ",".join(sorted(data.get("meta", {}).get("components") or [])),
+                              "secs": 20 if data.get("meta", {}).get("quick") else 60}
+        elif ph.get("component") == "disk" and plan.get("disk") and ex.get("target", {}).get("file_size"):
+            dp, st = plan["disk"], ex["target"].get("stack") or {}
+            secs = dp.get("seqwrite_secs") if ex.get("job") == "seqwrite" else dp.get("other_secs")
+            ex["settings"] = {"file_size": ex["target"]["file_size"], "secs": secs, "fs": st.get("fs"),
+                              "encrypted": st.get("encrypted")}
+    prev = previous_run(os.path.dirname(run_dir), run_dir, bool(data.get("meta", {}).get("quick")), older_only=True,
+                        components=data.get("meta", {}).get("components"))
     data["previous_run"] = (prev or {}).get("meta", {}).get("started")
     data["comparison"] = compare(prev, phases)
     data["crosschecks"] = CC.analyse(phases, samples, specs, plan)
@@ -379,7 +529,10 @@ def main(argv=None) -> int:
         info("installed: " + ", ".join(installed))
         T.print_table(tools)
 
-    sudo = setup_sudo(args, tools)
+    # consent for disruptive tests needs the network plan, which only reads sysfs / ip (no disk writes)
+    pre_plan = {"net": PLAN.net_plan(args, args.quick, tools)} if "net" in args.components else {}
+    consent = setup_consent(args, tools, pre_plan)
+    sudo = setup_sudo(args, tools, [k for k, v in consent.items() if v.get("granted")])
 
     # ------------------------------------------------------------ 3. run setup (first disk writes)
     started = datetime.now()
@@ -392,6 +545,8 @@ def main(argv=None) -> int:
     info("collecting hardware specs...")
     specs = SPECS.collect(hw, tools, sudo)
     plan = PLAN.build(hw, specs, tools, args)
+    if "net" in plan:
+        plan["net"]["consent"] = {k: ("yes" if v["granted"] else "no") + f" - {v['why']}" for k, v in consent.items()}
     models = {d.get("name"): d.get("model") for d in specs.get("storage", {}).get("disks", [])}
     targets = (plan.get("disk") or {}).get("targets", [])
     for t in targets:
@@ -406,7 +561,7 @@ def main(argv=None) -> int:
                       extra_disks=list(dict.fromkeys(disk_devs)))
 
     state = {"status": "running", "findings": [], "verdict": None, "finished": None, "crosschecks": []}
-    prev = previous_run(args.results_dir, run_dir, args.quick)
+    prev = previous_run(args.results_dir, run_dir, args.quick, components=args.components)
 
     def build() -> dict:
         phases = [p.as_dict() for p in ctx.phases]
@@ -442,6 +597,7 @@ def main(argv=None) -> int:
     ctx = Context(args, tools, hw, sampler, work_dir, raw_dir, on_change=writer.poke)
     ctx.sudo = sudo
     ctx.plan = plan
+    ctx.consent = consent
 
     info(f"results: {run_dir}")
     info(f"live reports (updated after every phase): {os.path.join(run_dir, 'report.md')}")
@@ -470,10 +626,12 @@ def main(argv=None) -> int:
                 guarded(gpu.run_compute, ctx)
                 guarded(gpu.run_sustained, ctx)
         if "net" in comps:
-            if T.avail(tools, "iperf3"):
-                guarded(net.run_net, ctx, args.iperf)
-            else:
-                ctx.skipped_phase("net", "net", "Network throughput", "iperf3 not installed")
+            guarded(netlocal.run_local, ctx)   # always: this PC + its default gateway
+            if args.iperf:                     # only to a server the user named
+                if T.avail(tools, "iperf3"):
+                    guarded(net.run_net, ctx, args.iperf)
+                else:
+                    ctx.skipped_phase("net", "net", f"Network to {args.iperf}", "iperf3 not installed")
         idle_phase(ctx, "cooldown", "Cooldown", ctx.dur(20, 60))
         state["status"] = "complete"
     except KeyboardInterrupt:

@@ -204,11 +204,16 @@ def analyse_gpu(phases, samples, th) -> list[dict]:
             # (e.g. the SMU's soft hotspot target on short compute bursts) are a warning, not a fault.
             frac = max(counts.get(r, 0) for r in hard) / n if n and counts else 1.0
             tc = vm.get("thermal_clock") or {}
-            cost = (1 - tc["flagged_mhz"] / tc["clear_mhz"]) if tc.get("clear_mhz") else None
+            # need a few loaded samples both with and without the flag for a fair clock comparison
+            measurable = tc.get("clear_mhz") and min(tc.get("flagged_n", 0), tc.get("clear_n", 0)) >= 5
+            cost = (1 - tc["flagged_mhz"] / tc["clear_mhz"]) if measurable else None
             pk = (vm.get("peaks") or {}).get("junction_c") or (max(temps) if temps else None)
             jcrit = th.get("gpu0_junction_crit") or crit
             near = bool(pk and jcrit and pk >= jcrit - 5)
-            severe = frac >= 0.2 or near or cost is None or cost > 0.05
+            # throttling = performance actually lost (or about to be): a measured clock cost > 5%, or
+            # a temperature near critical. How often the flag is set only decides when the clock cost
+            # can't be measured. RDNA3 sets TEMP_HOTSPOT at its ~90 °C soft target with no clock loss.
+            severe = near or (cost is not None and cost > 0.05) or (cost is None and frac >= 0.2)
             ev = f"{vm.get('source')} during {ph['title']}: {share(hard)}"
             if pk:
                 ev += f"; peak junction {pk:.0f} °C" + (f" (critical {jcrit:.0f} °C)" if jcrit else "")
@@ -220,10 +225,13 @@ def analyse_gpu(phases, samples, th) -> list[dict]:
                 out.append(_f("GPU", "throttling", "GPU reported thermal / hardware throttling", ev + ".",
                               ph["name"]))
             else:
-                out.append(_f("GPU", "warning", "GPU briefly hit its hotspot temperature target",
-                              ev + ". The firmware trimmed clocks slightly to hold the hotspot down. "
-                              "This is far from the critical limit and costs little performance; if it "
-                              "shows up in the sustained-load phase too, check case airflow / fan curve.",
+                lost = cost is not None and cost > 0.01
+                out.append(_f("GPU", "warning", "GPU reached its hotspot temperature target",
+                              ev + ". " + ("The firmware trimmed clocks slightly to hold the hotspot down"
+                                           if lost else "Clocks did not drop while the flag was set, so no "
+                                           "performance was lost") +
+                              ". This is far from the critical limit. If the hotspot runs much hotter than "
+                              "the edge sensor in the sustained-load phase too, check case airflow / fan curve.",
                               ph["name"]))
         if power:
             out.append(_f("GPU", "info", "GPU reported power / current limiting",
@@ -334,6 +342,245 @@ def analyse_disk(phases, samples, th) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------- network
+
+def analyse_net(phases) -> list[dict]:
+    out = []
+    ph = next((p for p in phases if p["name"] == "net" and p.get("status") != "skipped"), None)
+    if not ph:
+        return out
+    rt = (ph.get("extra") or {}).get("route") or {}
+    res = {r["metric"]: r["value"] for r in ph.get("results", [])}
+    link, tcp_max = rt.get("link_mbps"), rt.get("tcp_max_mbps")
+    out += _net_step_findings(ph)
+    if rt.get("local"):
+        out.append(_f("Network", "warning", "Network test ran against this machine",
+                      "The iperf3 server is this PC, so traffic never left it. Point --iperf at another machine.",
+                      "net"))
+        return out
+    if link and not rt.get("wireless") and link < 1000:
+        out.append(_f("Network", "warning", f"Wired link negotiated at only {link} Mb/s",
+                      f"{rt.get('iface')} is running at {link} Mb/s. On a gigabit port this usually means a "
+                      "damaged or Cat5 (not Cat5e) cable, or a 100 Mb/s switch port. Try another cable/port.",
+                      "net"))
+    best = {d: max([v for k, v in res.items() if k.startswith(d + " (") and "retransmits" not in k] or [0])
+            for d in ("upload", "download")}
+    if tcp_max and not rt.get("wireless"):
+        for d, v in best.items():
+            if not v:
+                continue
+            pct = 100 * v / tcp_max
+            sev = "ok" if pct >= 85 else "warning"
+            msg = (f"best {d} {v:.0f} Mbit/s = {pct:.0f}% of the {tcp_max} Mbit/s TCP maximum of a {link} Mb/s link")
+            if sev == "ok":
+                out.append(_f("Network", "ok", f"Network {d} reaches link speed", msg + ".", "net"))
+            else:
+                out.append(_f("Network", "warning", f"Network {d} below link speed",
+                              msg + ". The bottleneck is elsewhere: the server's own link or CPU, a switch, "
+                              "or (if only 1 stream is slow) TCP window / latency.", "net"))
+    for d in ("upload", "download"):
+        retr = max([v for k, v in res.items() if k.startswith(f"{d} retransmits")] or [0])
+        if retr > 1000:
+            out.append(_f("Network", "warning", f"Many TCP retransmits on {d}",
+                          f"{retr:.0f} packets resent. Usually a congested or faulty link (cable, switch, "
+                          "Wi-Fi interference).", "net"))
+    loss = res.get("packet loss")
+    if loss and not (ph.get("extra") or {}).get("steps"):   # step findings cover it otherwise
+        out.append(_f("Network", "warning", "Packet loss to the server", f"ping lost {loss:g}% of packets.", "net"))
+    idle = res.get("latency idle (TCP RTT min)") or res.get("latency avg")
+    load = max([v for k, v in res.items() if k.startswith("latency under load")] or [0])
+    if idle and load and load > idle + 30:
+        out.append(_f("Network", "warning", "Latency rises sharply under load (bufferbloat)",
+                      f"{idle:.1f} ms idle → {load:.1f} ms while the link is full. Something on the path "
+                      "(often the router) buffers too much; SQM / fq_codel on the router fixes it.", "net"))
+    return out
+
+
+def _net_step_findings(ph) -> list[dict]:
+    """One finding per failed network step: the exact evidence, what still worked, and what that
+    combination means. The evidence is fact; the meaning is labelled as the likely cause."""
+    ex = ph.get("extra") or {}
+    steps = ex.get("steps") or []
+    by = {s["key"]: s for s in steps}
+    ok = lambda k: by.get(k, {}).get("status") == "ok"  # noqa: E731
+    worked = [s["step"] for s in steps if s["status"] == "ok"]
+    xfers = [s for s in steps if s["key"].startswith("iperf3_")]
+    xok = sum(s["status"] == "ok" for s in xfers)
+    os_ = ex.get("server_os")
+    out = []
+    for s in steps:
+        if s["status"] not in ("failed", "partial"):
+            continue
+        meaning = ""
+        if s["key"] == "icmp_echo" and s["status"] == "failed":
+            up = ok("arp") or ok("tcp_connect")
+            if up and not s.get("errors"):
+                meaning = ("The server is up (" + " and ".join(
+                    x for x, k in (("it answered ARP", "arp"), ("accepted the TCP connection", "tcp_connect"))
+                    if ok(k)) + ") but silently drops ICMP echo requests. That is what a host firewall rule "
+                    "does. ")
+                if os_ == "Windows":
+                    meaning += ("The server reports Windows: Windows Defender Firewall blocks inbound echo "
+                                "requests unless the rule 'File and Printer Sharing (Echo Request - ICMPv4-In)' "
+                                "is enabled for the active network profile. ")
+                meaning += "Only ping is affected; TCP traffic and the throughput results are not."
+            elif s.get("errors"):
+                meaning = "ICMP errors came back, so something on the path rejected the requests."
+            else:
+                meaning = "Nothing else answered either, so the server may be off or the address wrong."
+        elif s["key"] == "icmp_echo":
+            meaning = "Some echo requests went unanswered: packet loss on the path or a rate-limited host."
+        elif s["key"] == "arp":
+            meaning = "Without an ARP reply no IP traffic can reach the server on this subnet."
+        elif s["key"] == "tcp_connect":
+            meaning = "No throughput could be measured because iperf3 couldn't connect."
+        elif s["key"] == "gw_ping" and s["status"] == "failed":
+            meaning = ("The router " + ("answered ARP, so it is up, but drops ICMP echo (some routers do this by "
+                       "default)" if ok("gw_arp") else "didn't answer ARP either: it isn't reachable on this "
+                       "link") + ".")
+        elif s["key"] == "gw_ping":
+            meaning = "Packets to your own router were lost: Wi-Fi interference, a bad cable/port or an overloaded router."
+        elif s["key"] == "gw_arp":
+            meaning = "Your router isn't answering on the local network link."
+        elif s["key"].startswith("counters_"):
+            meaning = ("Frames arrived corrupted or the adapter couldn't keep up while the test ran. CRC/frame errors "
+                       "point at the cable or port; missed/fifo errors at the adapter or driver being overwhelmed.")
+        elif s["key"].startswith("selftest_"):
+            meaning = "The network card's own diagnostics reported a fault, or the link didn't come back afterwards."
+        elif s["key"].startswith(("lo_", "netem")):
+            meaning = "A loopback test on this PC failed; it didn't involve the network itself."
+        elif s["key"].startswith("iperf3_"):
+            meaning = (f"{xok} of {len(xfers)} transfers completed, so the connection works; this one failed "
+                       "on its own (often the server was still busy or dropped mid-test).")
+        title = f"Network step failed: {s['step']}" if s["status"] == "failed" else f"Network step partly failed: {s['step']}"
+        detail = f"Evidence: {s['evidence']}."
+        if worked:
+            detail += f" Steps that worked: {', '.join(worked)}."
+        if meaning:
+            detail += f" Likely meaning: {meaning}"
+        out.append(_f("Network", "warning", title, detail, "net"))
+    return out
+
+
+def analyse_net_local(phases) -> list[dict]:
+    ph = next((p for p in phases if p["name"] == "net_local" and p.get("status") != "skipped"), None)
+    if not ph:
+        return []
+    ex = ph.get("extra") or {}
+    out = _net_step_findings(ph)
+    rt = ex.get("route") or {}
+    dev = rt.get("dev")
+    for n in ex.get("nics") or []:
+        if n.get("state") != "up" or n.get("wireless"):
+            continue
+        sp, sup, partner = n.get("speed_mbps"), n.get("supported_max"), n.get("partner_max")
+        name = n["name"]
+        if sp and sp < 1000:
+            out.append(_f("Network", "warning", f"{name} linked at only {sp} Mb/s",
+                          "On gigabit-capable hardware this usually means a damaged or Cat5 cable, or a 100 Mb/s "
+                          "switch port. Try another cable/port.", "net_local"))
+        elif sp and sup and sup > sp:
+            if partner and partner <= sp:
+                out.append(_f("Network", "info", f"{name} runs at {sp} Mb/s; the adapter supports {sup} Mb/s",
+                              f"The other end (router/switch port) advertises at most {partner} Mb/s, so {sp} Mb/s "
+                              "is the best both ends support. A faster switch/router port would be needed for more.",
+                              "net_local"))
+            else:
+                out.append(_f("Network", "warning", f"{name} links at {sp} Mb/s although faster is possible",
+                              f"Adapter supports {sup} Mb/s" + (f" and the other end advertises {partner} Mb/s"
+                              if partner else "") + ". Check the cable (Cat5e or better) and auto-negotiation.",
+                              "net_local"))
+        if (n.get("duplex") or "").lower().startswith("half"):
+            out.append(_f("Network", "warning", f"{name} is running half duplex",
+                          "Half duplex causes collisions and slow, erratic throughput. Usually an auto-negotiation "
+                          "mismatch: set both ends to auto.", "net_local"))
+        if (n.get("eee") or "").startswith("enabled") and name == dev:
+            out.append(_f("Network", "info", f"Energy-Efficient Ethernet is active on {name}",
+                          "EEE saves power by idling the link; on some adapters it adds small latency spikes. "
+                          "Only worth disabling (ethtool --set-eee) if you see jitter.", "net_local"))
+    for n in ex.get("nics") or []:
+        w = n.get("wifi") or {}
+        if n.get("wireless") and w.get("connected") and w.get("signal_dbm") is not None:
+            used = n["name"] == dev
+            sig = w["signal_dbm"]
+            if used and sig < -70:
+                out.append(_f("Network", "warning", f"Weak Wi-Fi signal on {n['name']}",
+                              f"{sig:.0f} dBm (good is above -60). Expect lower, unstable speeds.", "net_local"))
+    if rt.get("other_routes"):
+        o = rt["other_routes"]
+        out.append(_f("Network", "info", f"Traffic uses {dev}; {len(o)} backup route(s) exist",
+                      f"Default route via {dev} wins on metric. Also configured: " +
+                      ", ".join(f"{x['dev']} (metric {x['metric']})" for x in o) +
+                      ". Those connections are up but only carry traffic if the main one fails.", "net_local"))
+    root = next((q for q in (ex.get("counters", {}).get("tc", {}).get(dev) or []) if q.get("root")), None)
+    if root and root.get("kind") in ("pfifo_fast", "pfifo", "bfifo"):
+        out.append(_f("Network", "info", f"{dev} uses a plain FIFO queue ({root['kind']})",
+                      "fq_codel, fq or cake keep latency low when the link is busy (net.core.default_qdisc).",
+                      "net_local"))
+    res = {r["metric"]: r["value"] for r in ph.get("results", [])}
+    if "gateway latency avg" in res:
+        avg, mx, loss = res["gateway latency avg"], res.get("gateway latency max", 0), res.get("gateway packet loss", 0)
+        wired = not rt.get("wireless")
+        if wired and (avg > 2 or mx > 20):
+            out.append(_f("Network", "warning", "High latency to your router on a wired link",
+                          f"avg {avg:.2f} ms, max {mx:.1f} ms (wired LAN is normally well under 1 ms). The router "
+                          "may be busy, or something on the LAN is congesting it.", "net_local"))
+        elif not loss:
+            out.append(_f("Network", "ok", "LAN to router is healthy",
+                          f"avg {avg:.2f} ms, max {mx:.2f} ms, jitter {res.get('gateway jitter (mdev)', 0):.2f} ms, "
+                          "0% loss.", "net_local"))
+    lo = max([v for k, v in res.items() if k.startswith("loopback TCP")] or [0])
+    tcp_max = rt.get("tcp_max_mbps")
+    if lo and tcp_max:
+        out.append(_f("Network", "ok" if lo * 1000 > 5 * tcp_max else "warning",
+                      "Kernel network stack is not a bottleneck" if lo * 1000 > 5 * tcp_max else
+                      "Kernel network stack is slow",
+                      f"loopback TCP {lo:.1f} Gbit/s vs {tcp_max} Mbit/s usable on the link "
+                      f"({lo * 1000 / tcp_max:.0f}x headroom).", "net_local"))
+    sc = ex.get("sysctl") or {}
+    if not ex.get("netem") and tcp_max:   # no measurement: say what the settings imply, as an estimate
+        short = [(r, lim) for r in (20, 50, 100) if (lim := window_limit_mbps(sc, r)) and lim["mbps"] < tcp_max]
+        if short:
+            r, lim = short[0]
+            out.append(_f("Network", "info", f"Estimate: TCP buffers may cap one connection below your link "
+                                             f"beyond ~{r} ms",
+                          f"{lim['why']}, vs {tcp_max} Mbit/s usable on your link. Not measured this run (the "
+                          "latency emulation test needs your consent and root); nearby servers (<10 ms) are "
+                          "unaffected.", "net_local"))
+    for rtt, v in sorted((ex.get("netem") or {}).items(), key=lambda kv: float(kv[0])):
+        lim = window_limit_mbps(sc, float(rtt))
+        need = tcp_max or 0
+        if need and v["mbps"] < need * 0.9:
+            out.append(_f("Network", "warning", f"TCP can't fill your link over a {rtt} ms connection",
+                          f"one TCP stream reached {v['mbps']:.0f} Mbit/s at {rtt} ms round-trip, below the "
+                          f"{need} Mbit/s your link can carry. " + (lim["why"] + ". " if lim else "") +
+                          "Raise the socket buffer maximums (net.core.wmem_max/rmem_max and the third value of "
+                          "net.ipv4.tcp_wmem/tcp_rmem, e.g. 33554432) for faster long-distance transfers.",
+                          "net_local"))
+        elif need:
+            out.append(_f("Network", "ok", f"TCP fills your link at {rtt} ms round-trip",
+                          f"{v['mbps']:.0f} Mbit/s from one stream vs {need} Mbit/s usable on the link.", "net_local"))
+    return out
+
+
+def window_limit_mbps(sc: dict, rtt_ms: float) -> dict | None:
+    """Rough TCP window ceiling: throughput <= buffer / RTT. The send side is capped by tcp_wmem max;
+    the receive side advertises about half of tcp_rmem max as window (the rest is overhead)."""
+    def last(k):
+        try:
+            return int(str(sc.get(k, "")).split()[-1])
+        except (ValueError, IndexError):
+            return None
+    w, r = last("net.ipv4.tcp_wmem"), last("net.ipv4.tcp_rmem")
+    if not w and not r:
+        return None
+    cands = [(w, "tcp_wmem max"), ((r or 0) // 2, "half of tcp_rmem max")]
+    buf, name = min((c for c in cands if c[0]), key=lambda c: c[0])
+    mbps = buf * 8 / (rtt_ms / 1000) / 1e6
+    return {"mbps": round(mbps), "buf": buf,
+            "why": f"{name} = {buf / 2**20:.1f} MiB allows at most ~{mbps:.0f} Mbit/s at {rtt_ms:g} ms"}
+
+
 # ---------------------------------------------------------------- general
 
 def analyse_general(phases, samples) -> list[dict]:
@@ -382,6 +629,9 @@ def analyse(phases: list[dict], samples: list[dict], th: dict, specs: dict) -> t
         findings += analyse_gpu(phases, samples, th)
     if "disk" in comps:
         findings += analyse_disk(phases, samples, th)
+    if "net" in comps:
+        findings += analyse_net_local(phases)
+        findings += analyse_net(phases)
     findings += analyse_general(phases, samples)
 
     # the same finding from two phases (e.g. graphics + sustained) is shown once

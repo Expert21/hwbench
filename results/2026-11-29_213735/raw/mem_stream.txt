@@ -1,0 +1,10 @@
+$ /home/isaiah/.cache/sysbench-suite/stream_lite-7247bcc03490 160000000 20
+# exit=0 timed_out=False
+Copy: 34368.0
+Scale: 34292.9
+Add: 38444.8
+Triad: 38647.5
+Threads: 16
+Checksum: 1.90512e+28
+
+

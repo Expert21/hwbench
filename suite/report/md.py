@@ -18,12 +18,19 @@ def _fmt(v) -> str:
     return str(v)
 
 
+STEP_ICON = {"ok": "✓ ok", "failed": "✖ FAILED", "partial": "◐ partial", "skipped": "– skipped"}
+
+
 def _delta(d: dict | None, better: str) -> str:
     if not d:
         return ""
     if d.get("changed"):
         return "≠ settings"
+    if "delta_pts" in d:
+        return f"{d['delta_pts']:+.1f} pts"
     pct = d["delta_pct"]
+    if d.get("low_confidence"):   # too noisy to call better / worse
+        return f"{pct:+.1f}%"
     if better == "info":
         return f"{pct:+.1f}%"
     good = pct > 0 if better == "higher" else pct < 0
@@ -104,6 +111,10 @@ def hardware_rows(specs: dict) -> list[tuple[str, str]]:
         if h.get("passed") is not None:
             line += f", SMART {'PASSED' if h['passed'] else 'FAILED'}"
         rows.append((f"Disk {d.get('name')}", line))
+    for n in specs.get("network") or []:
+        kind = "Wi-Fi" if n.get("wireless") else "Ethernet"
+        link = (f"link {n['speed_mbps']} Mb/s" if n.get("speed_mbps") else n.get("state") or "?")
+        rows.append((f"Network {n['name']}", f"{n.get('model') or kind} — {kind}, driver {n.get('driver')}, {link}"))
     return rows
 
 
@@ -162,6 +173,22 @@ def render(data: dict) -> str:
         if why:
             L.append(f"| | | | vs last run | {why.replace('|', '/')} | |")
     L.append("")
+
+    for ph in data.get("phases", []):
+        steps = (ph.get("extra") or {}).get("steps")
+        if not steps:
+            continue
+        L.append(f"## Network test steps ({ph['title']})")
+        L.append("")
+        L.append("Each part of the network test on its own, lowest layer first, with exactly what was sent and "
+                 "what came back.")
+        L.append("")
+        L.append("| # | Step | Result | Evidence |")
+        L.append("|---|---|---|---|")
+        for i, s in enumerate(steps, 1):
+            L.append(f"| {i} | {s['step']} | {STEP_ICON.get(s['status'], s['status'])} | "
+                     f"{s['evidence'].replace('|', '/')} |")
+        L.append("")
 
     checks = data.get("crosschecks") or []
     if checks:

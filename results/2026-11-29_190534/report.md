@@ -11,7 +11,7 @@
 | | Component | Finding | Details |
 |---|---|---|---|
 | ⚠ warning | Memory | RAM is running below its rated speed | configured 4800 MT/s vs 6000 MT/s rated (from the part number '6000 Series'). Enable EXPO / XMP in the BIOS to run it at the rated speed. |
-| ⚠ warning | GPU | GPU briefly hit its hotspot temperature target | amdgpu_top during GPU compute (OpenCL): TEMP_HOTSPOT 8% of samples; peak junction 93 °C (critical 110 °C); clock while flagged 2496 MHz vs 2549 MHz unflagged at similar load (-2.1%). The firmware trimmed clocks slightly to hold the hotspot down. This is far from the critical limit and costs little performance; if it shows up in the sustained-load phase too, check case airflow / fan curve. |
+| ⚠ warning | GPU | GPU reached its hotspot temperature target | amdgpu_top during GPU compute (OpenCL): TEMP_HOTSPOT 8% of samples; peak junction 93 °C (critical 110 °C); clock while flagged 2496 MHz vs 2549 MHz unflagged at similar load (-2.1%). The firmware trimmed clocks slightly to hold the hotspot down. This is far from the critical limit. If the hotspot runs much hotter than the edge sensor in the sustained-load phase too, check case airflow / fan curve. |
 | ⚠ warning | Cross-check | Tools disagree: Memory bandwidth | Trust STREAM-style (STREAM-style streams arrays much larger than the CPU caches (1221 MiB each), so it measures real DRAM traffic). sysbench read bandwidth = 886.05 GB/s is 12x over the ceiling (4800 MT/s x 8 bytes x 2 channels = 76.8 GB/s theoretical peak). Quote the STREAM-style number for RAM bandwidth; sysbench memory is kept only for comparison. |
 | ℹ info | GPU | GPU reported power / current limiting | amdgpu_top during GPU graphics: PPT0 67% of samples, PPT1 59% of samples. PPT/TDC/EDC/power-cap flags mean the card is using its full power budget - normal under heavy load, not overheating. |
 | ℹ info | GPU | GPU reported power / current limiting | amdgpu_top during GPU compute (OpenCL): PPT0 14% of samples, PPT1 2% of samples, TDC_GFX 1% of samples. PPT/TDC/EDC/power-cap flags mean the card is using its full power budget - normal under heavy load, not overheating. |
@@ -49,24 +49,24 @@ Compared with the previous run from 2026-11-29 16:33:30.
 |  |  | sensors | GPU hotspot (avg) | 40.93 °C | +6.0% |
 |  |  | sensors | GPU edge (avg) | 34.68 °C | +8.4% |
 |  |  | sensors | CPU clock (avg) | 2,345 MHz | +14.1% |
-|  |  | sensors | CPU load (avg) | 0.43 % | +36.5% |
+|  |  | sensors | CPU load (avg) | 0.43 % | +0.1 pts |
 | CPU single-thread | ok | sysbench | events/s (1 thread) | 2,450 events/s | -0.2% |
 |  |  | 7zip | total rating | 11,552 MIPS | -0.2% |
 |  |  | y-cruncher | pi 25m time | 1.37 s | +0.0% |
 | CPU multi-thread (16 threads) | ok | sysbench | events/s (16 threads) | 19,938 events/s | -0.2% |
 |  |  | sysbench | scaling vs 1 thread | 8.14 x | +0.0% |
-|  |  | sysbench | scaling efficiency per core | 102 % | +0.0% |
-|  |  | sysbench | SMT uplift | 1.7 % | +0.2% |
+|  |  | sysbench | scaling efficiency per core | 102 % | +0.0 pts |
+|  |  | sysbench | SMT uplift | 1.7 % | +0.0 pts |
 |  |  | 7zip | total rating | 118,664 MIPS | -0.8% |
 |  |  | y-cruncher | pi 1b time | 21.33 s | -0.7% |
-|  |  | y-cruncher | multi-core efficiency | 92.08 % | +0.4% |
+|  |  | y-cruncher | multi-core efficiency | 92.08 % | +0.3 pts |
 |  |  | turbostat | package power avg | 86.3 W |  |
 |  |  | turbostat | package power max | 88.14 W |  |
 |  |  | turbostat | busy clock avg | 5,041 MHz |  |
 | CPU sustained load (300 s, stress-ng) | ok | stress-ng | bogo-ops/s (first 10 s) | 12,651 ops/s | -0.1% |
 |  |  | stress-ng | bogo-ops/s (last 10 s) | 12,631 ops/s | -0.1% |
 |  |  | stress-ng | bogo-ops/s (average) | 12,626 ops/s | -0.1% |
-|  |  | stress-ng | throughput change | -0.16 % | +19.2% |
+|  |  | stress-ng | throughput change | -0.16 % | +0.0 pts |
 |  |  | turbostat | package power avg | 87.98 W |  |
 |  |  | turbostat | package power max | 88.16 W |  |
 |  |  | turbostat | busy clock avg | 4,971 MHz |  |
@@ -145,7 +145,7 @@ Compared with the previous run from 2026-11-29 16:33:30.
 |  |  | sensors | GPU hotspot (end) | 50.05 °C | -0.4% |
 |  |  | sensors | GPU edge (end) | 43 °C | -0.8% |
 |  |  | sensors | CPU clock (end) | 1,522 MHz | +0.5% |
-|  |  | sensors | CPU load (end) | 1.38 % | +258.4% |
+|  |  | sensors | CPU load (end) | 1.38 % | +1.0 pts |
 |  |  | sensors | CPU time to idle+3 °C | 12 s |  |
 
 ## Cross-checks (same quantity, different tools)

@@ -8,7 +8,9 @@ python3 hwbench.py            # full run, ~45-60 min: every tool, every drive, e
 python3 hwbench.py --quick    # quick run, ~10 min: one drive, small sizes, Vulkan only
 python3 hwbench.py --only cpu,mem
 python3 hwbench.py --skip gpu
-python3 hwbench.py --iperf 192.168.1.10          # add a network test against an iperf3 server
+python3 hwbench.py --only net                    # local network only: this PC + its router, no server needed
+python3 hwbench.py --iperf 192.168.1.10          # also test against a server (run `iperf3 -s -J` on it first)
+python3 hwbench.py --no-disruptive               # never run tests that can disrupt connectivity
 python3 hwbench.py --disk-path /mnt/games        # benchmark only this drive
 python3 hwbench.py --reanalyse results/<run>      # rebuild findings / cross-checks / reports of an old run
 python3 hwbench.py --tool-path furmark=/opt/FurMark2/furmark
@@ -20,9 +22,9 @@ Python 3 standard library only. Version history and the road to 1.0 are in [CHAN
 
 | Pool | Tools | If missing |
 |---|---|---|
-| **Required** (one per major component) | `lscpu`, `lspci`, `sysbench` (CPU + RAM), `stress-ng` (CPU heat), `fio` (storage), `vkmark` (GPU) | You're asked to install. Say no, and the script exits with code 1. **Nothing is written to disk.** |
-| **Optional** | `7zip`, `y-cruncher`, `gcc` (STREAM-style RAM test), `glmark2`, `clpeak` + `clinfo` + `opencl-mesa` (rusticl), FurMark 2, GravityMark, `iperf3`, `turbostat`, `smartctl`, `dmidecode`, `vulkaninfo`, `eglinfo` | You're asked once (all / none / choose each). Declined tools are skipped. |
-| **Hardware-specific** | `nvidia-smi`, `amdgpu_top`, `intel_gpu_top`, `nvme-cli` | Skipped silently when you don't have that hardware. If you do, they're offered like optional tools. |
+| **Required** (one per major component) | `lscpu`, `lspci`, `sysbench` (CPU + RAM), `stress-ng` (CPU heat), `fio` (storage), `vkmark` (GPU), `iproute2` (network: `ip`, `ss`, `nstat`, `tc`) | You're asked to install. Say no, and the script exits with code 1. **Nothing is written to disk.** |
+| **Optional** | `7zip`, `y-cruncher`, `gcc` (STREAM-style RAM test), `glmark2`, `clpeak` + `clinfo` + `opencl-mesa` (rusticl), FurMark 2, GravityMark, `iperf3`, `ethtool`, `turbostat`, `smartctl`, `dmidecode`, `vulkaninfo`, `eglinfo` | You're asked once (all / none / choose each). Declined tools are skipped. |
+| **Hardware-specific** | `nvidia-smi`, `amdgpu_top`, `intel_gpu_top`, `nvme-cli`, `iw` (Wi-Fi) | Skipped silently when you don't have that hardware. If you do, they're offered like optional tools. |
 
 - If you skip a component (for example `--skip gpu`), its required tool isn't demanded.
 - `--yes` installs everything without asking. `--no-install` never installs.
@@ -31,7 +33,7 @@ Python 3 standard library only. Version history and the road to 1.0 are in [CHAN
 
 ## Unattended, hardware-driven runs
 
-After the install / sudo questions at the start, nothing needs input: there are no dashboards, score boxes or windows to click.
+After the questions at the start (installs, consent for tests that can disrupt connectivity, sudo), nothing needs input: there are no dashboards, score boxes or windows to click.
 - **GravityMark:** the AUR `gravitymark` command opens a web dashboard (`Browser.x64` on localhost). The script runs the real `GravityMark.x64` directly, with `-close 1`, and never starts the dashboard.
 - **FurMark:** runs with `--no-score-box`. Its `--furmark-vram-test-gb` and `--disable-traces` options crash FurMark 2.11 on Linux, so they're not used.
 - **Root monitors:** turbostat runs through `sudo -n` in the script's own terminal session, because sudo's cached password is tied to the terminal.
@@ -43,6 +45,8 @@ Before benchmarking, `suite/plan.py` picks each tool's options from the detected
 | CPU | sysbench, 7-Zip, y-cruncher (largest size that fits in RAM), stress-ng 300 s + a 60 s every-method pass | small sizes, 60 s |
 | RAM | STREAM-style arrays sized well past the L3 cache, sysbench kept only as a cross-check | smaller arrays |
 | Storage | **every drive** with a writable mount; file 2x RAM (max 16 GiB, trimmed to free space); 90 s sequential write | one drive, 1 GiB |
+| Network, local (always) | adapters (ethtool / iw), TCP and queueing settings, router ping + ARP (50 pings), loopback iperf3 TCP 1 + 4 streams and UDP flood (15 s each), error/drop/retransmit counters before vs after; with consent: latency emulation at 20 / 50 ms and the NIC self-test | 10 pings, TCP 1 stream 5 s, no UDP, latency 20 ms only |
+| Network, server (with `--iperf HOST`) | ping latency/jitter/loss (30 pings); iperf3 upload + download with 1 and 4 streams, 30 s each; checked against the link's TCP maximum; NIC byte and kernel retransmit counters cross-checked against iperf3 | 10 pings, 1 stream, 10 s |
 | GPU | vkmark + glmark2 at the monitor's native size; GravityMark in every renderer the GPU supports (Vulkan, compute, mesh shader, ray tracing, OpenGL); clpeak on the graphics card only, through Vulkan and OpenCL (fp32/fp16/fp64/mixed/int8/matrix, VRAM + PCIe bandwidth; clpeak 1.x and 3.x both supported, rusticl auto-enabled); FurMark at native size for 300 s | 720p, Vulkan only, 60 s |
 
 ## Cross-checks: which number to trust
@@ -105,7 +109,11 @@ For each sustained-load phase, the script compares the first ~15 s against the h
 
 All scratch files go in temporary directories that are removed on exit, including on Ctrl-C and SIGTERM:
 - the fio test file (in a hidden `.hwbench-fio-*` folder on each tested drive);
-- tool working files, including y-cruncher's `Pi - *.txt` validation file.
+- tool working files, including y-cruncher's `Pi - *.txt` validation file;
+- helper processes such as the private loopback iperf3 server.
+
+System changes are reverted the same way, before anything else: the `tc netem` delay on `lo` is removed right
+after each latency test, again at exit, and a final check makes sure no netem qdisc is left on `lo`.
 
 Kept: `results/`, any packages installed, and the compiled STREAM-style binary in `~/.cache/sysbench-suite/`.
 
@@ -120,4 +128,51 @@ Kept: `results/`, any packages installed, and the compiled STREAM-style binary i
 Each report compares results with the previous completed run (same mode, quick or full). Phases record the settings
 that change their numbers (resolution, test length, STREAM size, fio file size, filesystem). When those differ, or
 the older run didn't record them, the result shows `≠ settings` with the reason instead of a misleading percentage.
+
+## Network: local by default, a server only if you name one
+
+The network test needs no server. Without `--iperf` it uses only this PC and its default gateway (your router):
+**nothing is sent past the router**, so there's no DNS, internet or third-party server. Each part is a logged step
+with its evidence (see "Network test steps" in the report):
+
+| Step | Tool | What it shows |
+|---|---|---|
+| Adapters | `ethtool`, `iw`, sysfs | model, driver and firmware; negotiated speed / duplex against what the adapter **and the other end** (switch/router port) support; offloads, ring buffers, EEE; Wi-Fi signal, bitrate, band |
+| TCP / queueing settings | `/proc/sys`, `tc -s qdisc` | congestion control, default qdisc, socket-buffer limits; qdisc drops / overlimits per adapter |
+| Router | `ping`, `ip neigh` | LAN latency, jitter and loss; whether the router answers ARP |
+| Loopback stack | `iperf3` (private server on 127.0.0.1), `ss -ti` | how fast the kernel network stack itself is (TCP 1 / 4 streams, UDP flood), with the socket's RTT, cwnd and retransmits sampled mid-transfer |
+| Counters | `ip -s link`, `ethtool -S`, `nstat` | errors, drops and retransmits **during the test** and **since boot**. Real faults (CRC, frame, missed, FIFO) are kept separate from routine kernel drops (unknown protocols, unsubscribed multicast) |
+
+**Tests that can disrupt connectivity are never run without consent.** At the start, together with the install
+and sudo questions, you're asked about each one separately; the default is no:
+
+| Test | What happens while it runs | Why it's useful |
+|---|---|---|
+| NIC self-test (`ethtool -t <if> offline`) | The link usually drops for a few seconds. Only offered if the driver supports it. | The card's own hardware diagnostics; the report also records how long the link took to come back |
+| Latency emulation (`tc netem` on `lo`) | Programs talking to local services (127.0.0.1) see 20 / 50 ms extra delay for about a minute; the real network isn't touched. The delay is removed afterwards, even on Ctrl+C. | Shows whether your TCP buffer settings let one connection fill your link to far-away servers, checked against the buffer / RTT limit |
+
+Without a terminal, or with `--no-disruptive`, they're skipped and the report says why. `--allow-disruptive`
+agrees in advance. Without the latency measurement, the report still gives an **estimate** (labelled as one) of
+the speed your buffer settings allow at 20 / 50 / 100 ms.
+
+`--iperf HOST` adds a second phase against that server: the steps below, plus NIC byte counters and kernel
+retransmits cross-checked against what iperf3 reports.
+
+## Network test steps (server)
+
+With `--iperf HOST`, the server test logs each step on its own, lowest layer first. Each step is marked ok,
+failed, partial or skipped, along with exactly what was sent and what came back:
+
+| Step | What it checks |
+|---|---|
+| Route to server | which interface and gateway the kernel uses |
+| ICMP echo (ping) | requests sent, replies, ICMP errors returned (silently dropped vs rejected) |
+| Link-layer neighbour (ARP) | whether the machine answered ARP (only when it's on the same subnet) |
+| TCP connection to port 5201 | iperf3's control connection (refused = nothing listening; no answer = filtered or off) |
+| Server identity | the server's iperf3 version and OS (needs `iperf3 -s -J` on the server) |
+| iperf3 transfers | one step per direction and stream count |
+
+Every failed step gets its own finding. The finding gives the evidence, lists the steps that still worked, and
+says what that combination most likely means, for example "answers ARP and TCP but silently drops ICMP echo:
+a host firewall rule". A failed step marks the network phase `partial`.
 

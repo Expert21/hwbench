@@ -1,0 +1,14 @@
+$ /usr/bin/stress-ng --cpu 16 --cpu-method all --timeout 60s --metrics-brief --yaml /tmp/hwbench-ehyuuyo7/stress-ng-all.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [701694] setting to a 1 min run per stressor
+stress-ng: info:  [701694] dispatching hogs: 16 cpu
+stress-ng: metrc: [701694] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [701694]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [701694] cpu             1885731     60.00    954.57      0.18     31428.68        1975.11
+stress-ng: info:  [701694] skipped: 0
+stress-ng: info:  [701694] passed: 16: cpu (16)
+stress-ng: info:  [701694] failed: 0
+stress-ng: info:  [701694] metrics untrustworthy: 0
+stress-ng: info:  [701694] successful run completed in 1 min
+
+

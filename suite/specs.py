@@ -342,4 +342,20 @@ def collect(hw: Hardware, tools: list[T.Tool], sudo: bool) -> dict:
         "memory": memory_info(tools, sudo),
         "gpu": gpu_info(hw, tools),
         "storage": storage_info(hw, tools, sudo),
+        "network": network_info(),
     }
+
+
+def network_info() -> list[dict]:
+    """Physical network adapters: model, driver, state, negotiated speed (sysfs + lspci, read-only)."""
+    from .plan import physical_nics
+    out = []
+    for n in physical_nics():
+        r = run(["lspci", "-s", n["pci"]], timeout=5)
+        model = r.stdout.strip().split(": ", 1)[-1] if r.ok and r.stdout.strip() else None
+        try:
+            sp = int(open(f"/sys/class/net/{n['name']}/speed").read())
+        except (OSError, ValueError):
+            sp = None
+        out.append({**n, "model": model, "speed_mbps": sp if sp and sp > 0 else None})
+    return out

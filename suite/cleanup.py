@@ -16,6 +16,7 @@ from .util import info, dim
 _lock = threading.Lock()
 _paths: list[str] = []
 _procs: list[subprocess.Popen] = []
+_undo: list = []   # (label, callable) - system changes to revert, e.g. a tc qdisc on lo
 _installed = False
 
 
@@ -52,6 +53,28 @@ def register_proc(p: subprocess.Popen) -> None:
     _install_handlers()
     with _lock:
         _procs.append(p)
+
+
+def register_undo(label: str, fn) -> tuple:
+    """Register a system change to revert on exit / Ctrl-C (newest first). Returns a handle for
+    undo_now()."""
+    _install_handlers()
+    item = (label, fn)
+    with _lock:
+        _undo.append(item)
+    return item
+
+
+def undo_now(item: tuple) -> None:
+    """Revert one registered change immediately (and forget it)."""
+    with _lock:
+        if item not in _undo:
+            return
+        _undo.remove(item)
+    try:
+        item[1]()
+    except Exception:
+        pass
 
 
 def stop_proc(p: subprocess.Popen, timeout: float = 5) -> None:
@@ -96,7 +119,16 @@ def cleanup(verbose: bool = True) -> list[str]:
     with _lock:
         procs = list(_procs)
         paths = list(reversed(_paths))
+        undo = list(reversed(_undo))
         _paths.clear()
+        _undo.clear()
+    for label, fn in undo:   # system changes first: they matter more than temp files
+        try:
+            fn()
+            if verbose:
+                info(f"reverted: {label}")
+        except Exception as e:
+            info(f"could not revert {label}: {e}")
     for p in procs:
         stop_proc(p)
     removed = []

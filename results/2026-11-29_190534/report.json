@@ -16,7 +16,7 @@
     "sudo": true,
     "argv": [],
     "run_dir": "/home/isaiah/Work/sysbench-suite/results/2026-11-29_190534",
-    "reanalysed": "2026-11-29T20:22:30"
+    "reanalysed": "2026-11-29T22:27:18"
   },
   "verdict": "No hard throttling detected; 2 warnings to review; 1 tool disagreement (see Cross-checks)",
   "findings": [
@@ -31,8 +31,8 @@
     {
       "component": "GPU",
       "severity": "warning",
-      "title": "GPU briefly hit its hotspot temperature target",
-      "detail": "amdgpu_top during GPU compute (OpenCL): TEMP_HOTSPOT 8% of samples; peak junction 93 \u00b0C (critical 110 \u00b0C); clock while flagged 2496 MHz vs 2549 MHz unflagged at similar load (-2.1%). The firmware trimmed clocks slightly to hold the hotspot down. This is far from the critical limit and costs little performance; if it shows up in the sustained-load phase too, check case airflow / fan curve.",
+      "title": "GPU reached its hotspot temperature target",
+      "detail": "amdgpu_top during GPU compute (OpenCL): TEMP_HOTSPOT 8% of samples; peak junction 93 \u00b0C (critical 110 \u00b0C); clock while flagged 2496 MHz vs 2549 MHz unflagged at similar load (-2.1%). The firmware trimmed clocks slightly to hold the hotspot down. This is far from the critical limit. If the hotspot runs much hotter than the edge sensor in the sustained-load phase too, check case airflow / fan curve.",
       "phase": "gpu_compute",
       "t": null
     },
@@ -1631,7 +1631,13 @@
             ]
           }
         },
-        "job": "seqwrite"
+        "job": "seqwrite",
+        "settings": {
+          "file_size": 17179869184,
+          "secs": 90,
+          "fs": "ext4",
+          "encrypted": false
+        }
       },
       "failed_tools": []
     },
@@ -1685,7 +1691,13 @@
             ]
           }
         },
-        "job": "seqread"
+        "job": "seqread",
+        "settings": {
+          "file_size": 17179869184,
+          "secs": 30,
+          "fs": "ext4",
+          "encrypted": false
+        }
       },
       "failed_tools": []
     },
@@ -1746,7 +1758,13 @@
             ]
           }
         },
-        "job": "randread"
+        "job": "randread",
+        "settings": {
+          "file_size": 17179869184,
+          "secs": 30,
+          "fs": "ext4",
+          "encrypted": false
+        }
       },
       "failed_tools": []
     },
@@ -1807,7 +1825,13 @@
             ]
           }
         },
-        "job": "randwrite"
+        "job": "randwrite",
+        "settings": {
+          "file_size": 17179869184,
+          "secs": 30,
+          "fs": "ext4",
+          "encrypted": false
+        }
       },
       "failed_tools": []
     },
@@ -1862,7 +1886,13 @@
             ]
           }
         },
-        "job": "seqwrite"
+        "job": "seqwrite",
+        "settings": {
+          "file_size": 17179869184,
+          "secs": 90,
+          "fs": "btrfs",
+          "encrypted": true
+        }
       },
       "failed_tools": []
     },
@@ -1917,7 +1947,13 @@
             ]
           }
         },
-        "job": "seqread"
+        "job": "seqread",
+        "settings": {
+          "file_size": 17179869184,
+          "secs": 30,
+          "fs": "btrfs",
+          "encrypted": true
+        }
       },
       "failed_tools": []
     },
@@ -1979,7 +2015,13 @@
             ]
           }
         },
-        "job": "randread"
+        "job": "randread",
+        "settings": {
+          "file_size": 17179869184,
+          "secs": 30,
+          "fs": "btrfs",
+          "encrypted": true
+        }
       },
       "failed_tools": []
     },
@@ -2041,7 +2083,13 @@
             ]
           }
         },
-        "job": "randwrite"
+        "job": "randwrite",
+        "settings": {
+          "file_size": 17179869184,
+          "secs": 30,
+          "fs": "btrfs",
+          "encrypted": true
+        }
       },
       "failed_tools": []
     },
@@ -6264,7 +6312,8 @@
     },
     "idle|sensors|CPU load (avg)": {
       "prev": 0.315,
-      "delta_pct": 36.5
+      "delta_pct": 36.5,
+      "delta_pts": 0.11
     },
     "cpu_single|sysbench|events/s (1 thread)": {
       "prev": 2455.63,
@@ -6288,11 +6337,13 @@
     },
     "cpu_multi|sysbench|scaling efficiency per core": {
       "prev": 101.7,
-      "delta_pct": 0.0
+      "delta_pct": 0.0,
+      "delta_pts": 0.0
     },
     "cpu_multi|sysbench|SMT uplift": {
       "prev": 1.7,
-      "delta_pct": 0.2
+      "delta_pct": 0.2,
+      "delta_pts": 0.0
     },
     "cpu_multi|7zip|total rating": {
       "prev": 119678.0,
@@ -6304,7 +6355,8 @@
     },
     "cpu_multi|y-cruncher|multi-core efficiency": {
       "prev": 91.75,
-      "delta_pct": 0.4
+      "delta_pct": 0.4,
+      "delta_pts": 0.33
     },
     "cpu_sustained|stress-ng|bogo-ops/s (first 10 s)": {
       "prev": 12665.529,
@@ -6320,7 +6372,8 @@
     },
     "cpu_sustained|stress-ng|throughput change": {
       "prev": -0.198,
-      "delta_pct": 19.2
+      "delta_pct": 19.2,
+      "delta_pts": 0.04
     },
     "mem|sysbench|read bandwidth": {
       "prev": 872.451,
@@ -6396,7 +6449,8 @@
     },
     "cooldown|sensors|CPU load (end)": {
       "prev": 0.385,
-      "delta_pct": 258.4
+      "delta_pct": 258.4,
+      "delta_pts": 0.99
     }
   },
   "plan": {

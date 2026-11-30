@@ -66,6 +66,10 @@ def _finish(quantity: str, unit: str, sources: list[dict], threshold_pct: float,
     disagree_flag = bool(impossible) or (comparable and spread > threshold_pct)
     if not comparable:
         verdict = agree
+        if impossible:
+            verdict = "; ".join(f"{s['tool']} {s['metric']} = {s['value']:g} {unit} is above the "
+                                f"{ceiling['value']:g} {unit} ceiling" for s in impossible) + \
+                f" ({ceiling['why']}), so it can't be right for this hardware. " + agree
     elif disagree_flag:
         verdict = f"Trust {ref['tool']} ({ref['trust']})."
         if impossible:
@@ -298,8 +302,91 @@ def gpu_compute(phases, samples, specs, plan):
     return out
 
 
+def network(phases, samples, specs, plan):
+    """iperf3 results vs the link's TCP ceiling: a value above it means the traffic didn't use that link."""
+    ph = next((p for p in phases if p["name"] == "net"), None)
+    rt = ((ph or {}).get("extra") or {}).get("route") or {}
+    if not ph or not rt.get("tcp_max_mbps") or rt.get("wireless") or rt.get("local"):
+        return None
+    srcs = []
+    for rank, r in enumerate((r for r in ph.get("results", []) if r["tool"] == "iperf3"
+                              and r["unit"] == "Mbit/s"), 1):
+        srcs.append(_src("iperf3", r["metric"], r["value"], rank,
+                         "TCP payload actually delivered", ph["name"],
+                         f"{100 * r['value'] / rt['tcp_max_mbps']:.0f}% of the TCP maximum", "Mbit/s"))
+    ceiling = {"value": rt["tcp_max_mbps"],
+               "why": f"{rt['link_mbps']} Mb/s link on {rt.get('iface')} minus Ethernet/IP/TCP overhead"}
+    return _finish("Network throughput vs link", "Mbit/s", srcs, 0, ceiling, comparable=False,
+                   agree="Upload, download and stream counts measure different things, so they aren't "
+                         "compared with each other; each is shown against the link's TCP maximum.")
+
+
+def network_counters(phases, samples, specs, plan):
+    """Server test: what iperf3 says it moved vs what the NIC and the kernel counted."""
+    ph = next((p for p in phases if p["name"] == "net"), None)
+    ex = (ph or {}).get("extra") or {}
+    c, pl = ex.get("counters"), ex.get("payload")
+    if not c or not pl or not (pl.get("up") or pl.get("down")):
+        return None
+    iface = ((ex.get("route") or {}).get("iface"))
+    ip = (c.get("ip") or {}).get(iface) or {}
+    mss = pl.get("mss") or 1448
+    frame = mss + 52 + 14          # TCP payload + IP/TCP headers (with timestamps) + Ethernet header
+    ack = 66 / (2 * mss)           # one 66-byte ACK per two full segments, sent the other way
+    out = []
+    for dirn, own, other in (("tx", "up", "down"), ("rx", "down", "up")):
+        nic = (ip.get(f"{dirn}_bytes") or {}).get("delta")
+        exp = pl[own] * frame / mss + pl[other] * ack
+        if not nic or not exp:
+            continue
+        srcs = [_src("NIC counters", f"{iface} {dirn}_bytes (ip -s link)", nic / 1e6, 1,
+                     "bytes the adapter actually put on / took off the wire", ph["name"], unit="MB"),
+                _src("iperf3", f"{'sent' if dirn == 'tx' else 'received'} payload + header/ACK overhead",
+                     exp / 1e6, 2, "", ph["name"],
+                     f"{pl[own] / 1e6:.0f} MB payload x {frame}/{mss} framing + ACKs for {pl[other] / 1e6:.0f} MB",
+                     "MB")]
+        r = _finish(f"Network bytes {dirn.upper()} ({iface}): NIC vs iperf3", "MB", srcs, 10,
+                    agree="The adapter moved what iperf3 reports; the small surplus is pings, iperf3's control "
+                          "connection and other traffic during the test.",
+                    disagree="A large gap means other traffic shared the link during the test, or the test went "
+                             "over a different interface.")
+        if r:
+            out.append(r)
+    ns = (c.get("nstat") or {}).get("TcpRetransSegs")
+    if ns is not None and pl.get("iperf_retrans") is not None:
+        srcs = [_src("nstat", "TcpRetransSegs delta (whole system)", ns, 1,
+                     "every TCP retransmit on this PC during the test", ph["name"], unit="segments"),
+                _src("iperf3", "upload retransmits (its own sockets)", pl["iperf_retrans"], 2,
+                     "retransmits on iperf3's sockets only", ph["name"], unit="segments")]
+        out.append(_finish("TCP retransmits: kernel vs iperf3", "segments", srcs, 0, comparable=False,
+                           agree="The kernel count covers every program, so it should be at least iperf3's. "
+                                 "Download retransmits happen on the server and aren't counted here."))
+    return out
+
+
+def netem_window(phases, samples, specs, plan):
+    """Latency test: measured single-stream TCP vs the socket-buffer ceiling buffer/RTT."""
+    from .throttle import window_limit_mbps
+    ph = next((p for p in phases if p["name"] == "net_local"), None)
+    ex = (ph or {}).get("extra") or {}
+    out = []
+    for rtt, v in sorted((ex.get("netem") or {}).items(), key=lambda kv: float(kv[0])):
+        lim = window_limit_mbps(ex.get("sysctl") or {}, float(rtt))
+        if not lim:
+            continue
+        srcs = [_src("iperf3", f"1 stream through tc netem, {rtt} ms RTT", v["mbps"], 1,
+                     "measured through the emulated delay", ph["name"], unit="Mbit/s")]
+        ceiling = {"value": lim["mbps"] * 1.15, "why": lim["why"] + " (+15% for the estimate's slack)"}
+        r = _finish(f"TCP at {rtt} ms RTT vs socket-buffer limit", "Mbit/s", srcs, 0, ceiling, comparable=False,
+                    agree=f"Estimated ceiling ~{lim['mbps']} Mbit/s ({lim['why']}); measured "
+                          f"{100 * v['mbps'] / lim['mbps']:.0f}% of it. Near 100% means the buffers are the limit.")
+        if r:
+            out.append(r)
+    return out
+
+
 CHECKS = (memory_bandwidth, cpu_scaling, cpu_clock_power, gpu_sensors, disk_vs_kernel, gpu_compute,
-          gpu_scores)
+          gpu_scores, network, network_counters, netem_window)
 
 
 def analyse(phases: list[dict], samples: list[dict], specs: dict, plan: dict) -> list[dict]:
