@@ -66,10 +66,26 @@ def stop_proc(p: subprocess.Popen, timeout: float = 5) -> None:
         try:
             p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
+            if getattr(p, "hwbench_sudo", False):
+                # a root-owned monitor may refuse our signal; ask sudo to stop its group
+                subprocess.call(["sudo", "-n", "kill", "-TERM", "--", f"-{p.pid}"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    p.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    subprocess.call(["sudo", "-n", "kill", "-KILL", "--", f"-{p.pid}"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 os.killpg(p.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError, OSError):
-                p.kill()
+                try:
+                    p.kill()
+                except OSError:
+                    pass
+            try:
+                p.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                pass
     with _lock:
         if p in _procs:
             _procs.remove(p)

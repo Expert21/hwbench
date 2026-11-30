@@ -26,26 +26,41 @@ class Phase:
     notes: list[str] = field(default_factory=list)
     extra: dict = field(default_factory=dict)
     post: list = field(default_factory=list)   # callables run after background monitors stop
+    failed_tools: list = field(default_factory=list)
     _failures: int = 0
 
-    def add(self, metric: str, value, unit: str, tool: str, better: str = "higher") -> None:
+    def add(self, metric: str, value, unit: str, tool: str, better: str = "higher",
+            confidence: str | None = None, why: str | None = None) -> None:
         if value is None:
             return
-        self.results.append({"metric": metric, "value": round(float(value), 3), "unit": unit,
-                             "tool": tool, "better": better})
+        # never let a second result silently replace / shadow an earlier one
+        base, n = metric, 2
+        while any(r["tool"] == tool and r["metric"] == metric for r in self.results):
+            metric = f"{base} #{n}"
+            n += 1
+        if metric != base:
+            warn(f"{self.title}: duplicate result {tool} '{base}' kept as '{metric}'")
+        r = {"metric": metric, "value": round(float(value), 3), "unit": unit, "tool": tool, "better": better}
+        if confidence:
+            r["confidence"] = confidence
+        if why:
+            r["why"] = why
+        self.results.append(r)
 
     def note(self, msg: str) -> None:
         self.notes.append(msg)
 
     def fail(self, tool: str, reason: str) -> None:
         self._failures += 1
+        self.failed_tools.append({"tool": tool, "reason": reason})
         self.notes.append(f"{tool} failed: {reason}")
         warn(f"{self.title}: {tool} failed - {reason}")
 
     def as_dict(self) -> dict:
         return {"name": self.name, "component": self.component, "title": self.title,
                 "status": self.status, "t_start": self.t_start, "t_end": self.t_end,
-                "results": self.results, "notes": self.notes, "extra": self.extra}
+                "results": self.results, "notes": self.notes, "extra": self.extra,
+                "failed_tools": self.failed_tools}
 
 
 class Context:
@@ -63,6 +78,40 @@ class Context:
         self._status_stop = threading.Event()
         self._current: Phase | None = None
         self._bg: list[tuple[subprocess.Popen, str]] = []
+        self.plan: dict = {}
+        # coverage ledger: tool key -> {"attempts", "ok", "phases", "skipped"}
+        self.ledger: dict[str, dict] = {}
+        self._paths: dict[str, str] | None = None
+
+    # ------------------------------------------------------------ coverage ledger
+    def _tool_for(self, cmd: list[str]) -> str | None:
+        if self._paths is None:
+            self._paths = {}
+            for t in self.tools:
+                if t.path:
+                    self._paths[os.path.realpath(t.path)] = t.key
+        args = cmd[2:] if cmd[:2] == ["sudo", "-n"] else cmd
+        return self._paths.get(os.path.realpath(args[0])) if args else None
+
+    def _entry(self, key: str) -> dict:
+        return self.ledger.setdefault(key, {"attempts": 0, "ok": 0, "phases": [], "skipped": []})
+
+    def record_tool(self, key: str | None, ok: bool | None) -> None:
+        if not key:
+            return
+        e = self._entry(key)
+        e["attempts"] += 1
+        if ok:
+            e["ok"] += 1
+        ph = self._current.name if self._current else None
+        if ph and ph not in e["phases"]:
+            e["phases"].append(ph)
+
+    def skip_tool(self, key: str, reason: str) -> None:
+        """Record that an installed tool was deliberately not run (and why)."""
+        e = self._entry(key)
+        ph = self._current.name if self._current else None
+        e["skipped"].append(f"{ph}: {reason}" if ph else reason)
 
     # ------------------------------------------------------------ durations
     def dur(self, quick: float, full: float) -> float:
@@ -71,6 +120,7 @@ class Context:
     # ------------------------------------------------------------ phases
     @contextmanager
     def phase(self, name: str, component: str, title: str):
+        name = self._unique_name(name)
         ph = Phase(name, component, title, t_start=self.sampler.now())
         self.phases.append(ph)
         self._current = ph
@@ -116,7 +166,17 @@ class Context:
             print(f"   -> {mark} {dim(summary)}", flush=True)
             self._on_change()
 
+    def _unique_name(self, name: str) -> str:
+        base, n = name, 2
+        while any(p.name == name for p in self.phases):
+            name = f"{base}_{n}"
+            n += 1
+        if name != base:
+            warn(f"phase name {base!r} already used; recording as {name!r}")
+        return name
+
     def skipped_phase(self, name: str, component: str, title: str, reason: str) -> None:
+        name = self._unique_name(name)
         ph = Phase(name, component, title, status="skipped", t_start=self.sampler.now(),
                    t_end=self.sampler.now(), notes=[reason])
         self.phases.append(ph)
@@ -125,7 +185,7 @@ class Context:
 
     # ------------------------------------------------------------ execution
     def exec(self, cmd: list[str], timeout: float, cwd: str | None = None,
-             env: dict | None = None, raw_name: str | None = None) -> CmdResult:
+             env: dict | None = None, raw_name: str | None = None, tool: str | None = None) -> CmdResult:
         """Run a tool in its own process group (so cleanup can kill it), capture output,
         and save it to raw/<raw_name>.txt."""
         full_env = os.environ.copy()
@@ -136,6 +196,7 @@ class Context:
                                  stdin=subprocess.DEVNULL, text=True, errors="replace",
                                  cwd=cwd or self.work_dir, env=full_env, start_new_session=True)
         except OSError as e:
+            self.record_tool(tool or self._tool_for(cmd), False)
             return CmdResult(cmd, -1, "", "", error=str(e))
         cleanup.register_proc(p)
         timed_out = False
@@ -151,6 +212,7 @@ class Context:
         finally:
             cleanup.stop_proc(p)
         res = CmdResult(cmd, p.returncode, out or "", err or "", timed_out=timed_out)
+        self.record_tool(tool or self._tool_for(cmd), res.ok)
         if raw_name:
             self.save_raw(raw_name, res)
         return res
@@ -168,16 +230,25 @@ class Context:
             else:
                 f.write(res + "\n")
 
-    def background(self, cmd: list[str], raw_name: str) -> subprocess.Popen | None:
-        """Start a monitor (turbostat, nvidia-smi ...) for the duration of the current phase."""
+    def background(self, cmd: list[str], raw_name: str, keep_tty: bool = False,
+                   tool: str | None = None) -> subprocess.Popen | None:
+        """Start a monitor (turbostat, nvidia-smi ...) for the duration of the current phase.
+
+        keep_tty: stay in our session (own process group) instead of a new session. Needed for
+        `sudo -n`, whose cached credentials are tied to the controlling terminal."""
         path = os.path.join(self.raw_dir, f"{raw_name}.txt")
+        key = tool or self._tool_for(cmd)
         try:
             f = open(path, "a")
+            group = {"process_group": 0} if keep_tty else {"start_new_session": True}
             p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                 cwd=self.work_dir, start_new_session=True)
+                                 cwd=self.work_dir, **group)
         except OSError as e:
             warn(f"could not start {cmd[0]}: {e}")
+            self.record_tool(key, False)
             return None
+        p.hwbench_sudo = cmd[:1] == ["sudo"]
+        self.record_tool(key, True)
         cleanup.register_proc(p)
         self._bg.append((p, path))
         return p
@@ -256,3 +327,58 @@ class ReportWriter:
         self._ev.set()
         self._t.join(timeout=10)
         self.flush()
+
+
+# ---------------------------------------------------------------- coverage
+
+# result "tool" labels that differ from the registry key
+LABEL_TO_KEY = {"STREAM-style": "gcc"}
+# tools whose job is inventory / helping another tool, not producing benchmark numbers
+HELPERS = {"clinfo", "opencl-mesa"}
+# inventory-only tools whose component is a benchmark component
+INVENTORY = {"nvme-cli": "drive health via SMART log - used only when smartctl is unavailable"}
+
+
+def build_coverage(tools: list[dict], phases: list[dict], ledger: dict, components: list[str]) -> list[dict]:
+    """One row per benchmark tool: did it run, fail, get skipped (and why), or silently not run?"""
+    results, fails, skipped_phases = {}, {}, {}
+    for ph in phases:
+        if ph.get("status") == "skipped":
+            skipped_phases.setdefault(ph["component"], []).append(f"{ph['title']}: {'; '.join(ph.get('notes', []))}")
+        for r in ph.get("results", []):
+            k = LABEL_TO_KEY.get(r["tool"], r["tool"])
+            results.setdefault(k, set()).add(ph["title"])
+        for f in ph.get("failed_tools", []):
+            k = LABEL_TO_KEY.get(f["tool"], f["tool"])
+            fails.setdefault(k, []).append(f"{ph['title']}: {f['reason']}")
+    rows = []
+    for t in tools:
+        comp = t["component"]
+        if comp == "specs":
+            continue
+        key = t["tool"]
+        e = ledger.get(key, {})
+        if t["status"] != "found":
+            status, detail = t["status"], t.get("note") or ""
+        elif key in results and key in fails:
+            status, detail = "partial", "; ".join(fails[key])
+        elif key in results:
+            status, detail = "ran", ", ".join(sorted(results[key]))
+        elif key in fails:
+            status, detail = "failed", "; ".join(fails[key])
+        elif e.get("skipped"):
+            status, detail = "skipped", "; ".join(e["skipped"])
+        elif e.get("attempts"):
+            status = "ran" if e.get("ok") else "failed"
+            detail = ("used as helper / monitor" if key in HELPERS or e.get("ok") else "every run failed") + \
+                (f" ({', '.join(e['phases'])})" if e.get("phases") else "")
+        elif key in INVENTORY:
+            status, detail = "inventory", INVENTORY[key]
+        elif skipped_phases.get(comp):
+            status, detail = "skipped", "; ".join(skipped_phases[comp])
+        elif comp not in components:
+            status, detail = "not-needed", f"{comp} not selected"
+        else:
+            status, detail = "NOT RUN", "installed but no phase used it (bug - please report)"
+        rows.append({"tool": key, "component": comp, "pool": t["pool"], "status": status, "detail": detail})
+    return rows

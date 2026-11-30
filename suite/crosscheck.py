@@ -1,0 +1,324 @@
+"""Cross-tool checks: when two tools measure the same thing, compare them and say which to trust.
+
+Each check lists every tool's number, the most trustworthy source (with the reason), the spread
+against it, and any value that is physically impossible (above a hardware ceiling such as the
+RAM's theoretical bandwidth). Severity is "info" when tools agree and "warning" when they don't;
+a cross-check is never "throttling".
+"""
+
+from __future__ import annotations
+
+from statistics import median
+
+
+def _find(phases, tool: str, metric: str, phase: str | None = None, component: str | None = None):
+    for ph in phases:
+        if phase and ph["name"] != phase:
+            continue
+        if component and ph.get("component") != component:
+            continue
+        for r in ph.get("results", []):
+            if r["tool"] == tool and r["metric"] == metric:
+                return r["value"], ph
+    return None, None
+
+
+def _rows(samples, name):
+    return [r for r in samples if r.get("phase") == name]
+
+
+def _vals(rows, col):
+    return [r[col] for r in rows if isinstance(r.get(col), (int, float))]
+
+
+def _src(tool, metric, value, rank, trust, phase=None, note=None, unit=None):
+    return {"tool": tool, "metric": metric, "value": round(value, 2), "rank": rank, "trust": trust,
+            "phase": phase, "note": note, "unit": unit, "impossible": False}
+
+
+def _finish(quantity: str, unit: str, sources: list[dict], threshold_pct: float,
+            ceiling: dict | None = None, agree: str = "", disagree: str = "",
+            comparable: bool = True) -> dict | None:
+    sources = [s for s in sources if s and s.get("value") is not None]
+    if len(sources) < 2 and not (ceiling and sources):
+        return None
+    sources.sort(key=lambda s: s["rank"])
+    ref = sources[0]
+    impossible = []
+    if ceiling:
+        for s in sources:
+            if s["value"] > ceiling["value"] * 1.05:
+                s["impossible"] = True
+                s["note"] = (f"{s['value'] / ceiling['value']:.1f}x the {ceiling['value']:g} {unit} ceiling - "
+                             "not physically possible for this hardware") + (f"; {s['note']}" if s.get("note") else "")
+                impossible.append(s)
+        if ref["impossible"]:   # never trust an impossible number, whatever its rank
+            ok = [s for s in sources if not s["impossible"]]
+            ref = ok[0] if ok else ref
+    spread = 0.0
+    for s in sources:
+        if s is ref or not ref["value"]:
+            continue
+        s["vs_reference_pct"] = round(100 * (s["value"] - ref["value"]) / ref["value"], 1)
+        if comparable:
+            spread = max(spread, abs(s["vs_reference_pct"]))
+    ref["reference"] = True
+    disagree_flag = bool(impossible) or (comparable and spread > threshold_pct)
+    if not comparable:
+        verdict = agree
+    elif disagree_flag:
+        verdict = f"Trust {ref['tool']} ({ref['trust']})."
+        if impossible:
+            verdict += " " + "; ".join(f"{s['tool']} {s['metric']} = {s['value']:g} {unit} is "
+                                       f"{s['value'] / ceiling['value']:.0f}x over the ceiling" for s in impossible) + \
+                       f" ({ceiling['why']})."
+        if disagree:
+            verdict += " " + disagree
+    else:
+        verdict = f"Tools agree within {threshold_pct:.0f}% (largest gap {spread:.1f}%). " + agree
+    return {"quantity": quantity, "unit": unit, "sources": sources, "reference": ref["tool"],
+            "spread_pct": round(spread, 1), "threshold_pct": threshold_pct, "ceiling": ceiling,
+            "severity": "warning" if disagree_flag else "info", "verdict": verdict.strip()}
+
+
+# ---------------------------------------------------------------- checks
+
+def memory_bandwidth(phases, samples, specs, plan):
+    m = specs.get("memory", {})
+    ceiling = None
+    if m.get("theoretical_gbs"):
+        ceiling = {"value": m["theoretical_gbs"],
+                   "why": f"{m['configured_mts']:.0f} MT/s x 8 bytes x {m['channels']} channels = "
+                          f"{m['theoretical_gbs']:g} GB/s theoretical peak"}
+    elems = (plan.get("mem") or {}).get("stream_elements")
+    stream_trust = "STREAM-style streams arrays much larger than the CPU caches" + \
+        (f" ({elems * 8 / 2**20:.0f} MiB each)" if elems else "") + ", so it measures real DRAM traffic"
+    sb_note = "re-reads a small per-thread buffer, so it mostly measures CPU cache"
+    srcs = []
+    for k, rank in (("Triad", 1), ("Copy", 2)):
+        v, ph = _find(phases, "STREAM-style", k)
+        if v is not None:
+            srcs.append(_src("STREAM-style", k, v, rank, stream_trust, ph["name"], unit="GB/s"))
+    for k, rank in (("write bandwidth", 5), ("read bandwidth", 6)):
+        v, ph = _find(phases, "sysbench", k, phase="mem")
+        if v is not None:
+            srcs.append(_src("sysbench", k, v, rank, "sysbench memory", ph["name"], note=sb_note, unit="GB/s"))
+    return _finish("Memory bandwidth", "GB/s", srcs, 35, ceiling,
+                   agree="STREAM-style Triad is the number to quote.",
+                   disagree="Quote the STREAM-style number for RAM bandwidth; sysbench memory is kept only "
+                            "for comparison.")
+
+
+def cpu_scaling(phases, samples, specs, plan):
+    cores = (plan.get("cpu") or {}).get("cores") or specs.get("cpu", {}).get("cores")
+    threads = (plan.get("cpu") or {}).get("threads") or specs.get("cpu", {}).get("threads")
+    if not cores:
+        return None
+    srcs = []
+    x, ph = _find(phases, "sysbench", "scaling vs 1 thread")
+    if x:
+        srcs.append(_src("sysbench", "per-core scaling", 100 * x / cores, 1,
+                         "prime-number loop, pure integer ALU work", ph["name"], unit="%"))
+    s1, _ = _find(phases, "7zip", "total rating", phase="cpu_single")
+    sn, ph = _find(phases, "7zip", "total rating", phase="cpu_multi")
+    if s1 and sn:
+        srcs.append(_src("7zip", "per-core scaling", 100 * sn / s1 / cores, 2,
+                         "compression/decompression, cache and branch heavy (benefits most from SMT)",
+                         ph["name"], unit="%"))
+    # (y-cruncher's "multi-core efficiency" is thread utilisation, not speed-up, so it isn't used here;
+    #  its single- and multi-thread runs also use different sizes)
+    return _finish("CPU multi-core scaling (per physical core)", "%", srcs, 0, comparable=False,
+                   agree="100% = each physical core adds one full single-thread's worth of work; anything above "
+                         "100% is the SMT (hyper-threading) bonus. Workloads differ in how much SMT helps - "
+                         "integer loops (sysbench) gain little, cache/branch-heavy code (7-Zip) gains a lot - so "
+                         "these are expected to differ and neither is wrong.")
+
+
+def cpu_clock_power(phases, samples, specs, plan):
+    out = []
+    for name in ("cpu_sustained", "cpu_multi"):
+        ph = next((p for p in phases if p["name"] == name), None)
+        if not ph:
+            continue
+        rows = [r for r in _rows(samples, name) if (r.get("cpu_load") or 0) >= 85]
+        t_mhz, _ = _find(phases, "turbostat", "busy clock avg", phase=name)
+        s_mhz = _vals(rows, "cpu_mhz_avg")
+        if t_mhz and s_mhz:
+            out.append(_finish(f"CPU all-core clock ({ph['title']})", "MHz", [
+                _src("turbostat", "busy clock avg", t_mhz, 1, "reads APERF/MPERF counters, only busy cycles",
+                     name, unit="MHz"),
+                _src("sensors", "cpufreq average", median(s_mhz), 2, "kernel cpufreq average across cores",
+                     name, unit="MHz")], 5,
+                agree="Clock readings are consistent.",
+                disagree="cpufreq can include idle or stale samples; turbostat counts only cycles the cores "
+                         "were actually running."))
+        t_w, _ = _find(phases, "turbostat", "package power avg", phase=name)
+        s_w = _vals(rows, "cpu_pkg_w")
+        if t_w and s_w:
+            out.append(_finish(f"CPU package power ({ph['title']})", "W", [
+                _src("turbostat", "package power avg", t_w, 1, "reads the RAPL energy MSR directly", name, unit="W"),
+                _src("sensors", "RAPL powercap average", sum(s_w) / len(s_w), 2, "powercap sysfs, 1 s deltas",
+                     name, unit="W")], 10, agree="Power readings are consistent."))
+        if out:
+            break
+    return out
+
+
+def gpu_sensors(phases, samples, specs, plan):
+    out = []
+    ph = next((p for p in phases if p["name"] == "gpu_sustained"), None)
+    if not ph:
+        return out
+    rows = _rows(samples, "gpu_sustained")
+    peaks = ((ph.get("extra") or {}).get("vendor_monitor") or {}).get("peaks") or {}
+    edge = _vals(rows, "gpu0_edge")
+    fm_t, _ = _find(phases, "furmark", "max GPU temperature (FurMark's sensor)", phase="gpu_sustained")
+    srcs = []
+    if edge:
+        srcs.append(_src("sensors", "edge temp max (hwmon)", max(edge), 1, "amdgpu hwmon read by this script every second",
+                         "gpu_sustained", unit="°C"))
+    if peaks.get("edge_c") is not None:
+        srcs.append(_src("amdgpu_top", "edge temp max", peaks["edge_c"], 2, "SMU metrics table", "gpu_sustained",
+                         unit="°C"))
+    if fm_t is not None:
+        srcs.append(_src("furmark", "max temperature", fm_t, 3, "FurMark's own GPU monitor plugin", "gpu_sustained",
+                         unit="°C", note="FurMark reports the edge sensor, not the hotter junction/hotspot"))
+    c = _finish("GPU peak edge temperature (sustained load)", "°C", srcs, 8,
+                agree="Note: the junction (hotspot) sensor always reads higher than edge; throttling uses junction.",
+                disagree="Small gaps come from different polling times; a large gap means one tool read a "
+                         "different sensor or GPU.")
+    if c:
+        out.append(c)
+    sclk = _vals(rows, "gpu0_sclk")
+    fm_c, _ = _find(phases, "furmark", "max core clock (FurMark's sensor)", phase="gpu_sustained")
+    srcs = []
+    if sclk:
+        srcs.append(_src("sensors", "core clock max (sysfs)", max(sclk), 1, "amdgpu pp_dpm_sclk / hwmon",
+                         "gpu_sustained", unit="MHz"))
+    if peaks.get("sclk_mhz") is not None:
+        srcs.append(_src("amdgpu_top", "GFX_SCLK max", peaks["sclk_mhz"], 2, "SMU metrics table", "gpu_sustained",
+                         unit="MHz"))
+    if fm_c is not None:
+        srcs.append(_src("furmark", "max core clock", fm_c, 3, "FurMark's own GPU monitor plugin", "gpu_sustained",
+                         unit="MHz"))
+    c = _finish("GPU peak core clock (sustained load)", "MHz", srcs, 6, agree="Clock readings are consistent.")
+    if c:
+        out.append(c)
+    pw = _vals(rows, "gpu0_power_w")
+    if pw and peaks.get("power_w") is not None:
+        c = _finish("GPU peak board power (sustained load)", "W", [
+            _src("sensors", "power max (hwmon)", max(pw), 1, "amdgpu hwmon power1_average/input", "gpu_sustained",
+                 unit="W"),
+            _src("amdgpu_top", "power max", peaks["power_w"], 2, "SMU metrics table", "gpu_sustained", unit="W")],
+            10, agree="Power readings are consistent.")
+        if c:
+            out.append(c)
+    return out
+
+
+def disk_vs_kernel(phases, samples, specs, plan):
+    """fio's own throughput vs the kernel's per-disk byte counters during the same phase."""
+    out = []
+    for ph in phases:
+        ex = ph.get("extra") or {}
+        job = ex.get("job")
+        if ph.get("component") != "disk" or job not in ("seqread", "seqwrite"):
+            continue
+        fio, _ = _find(phases, "fio", "throughput", phase=ph["name"])
+        disks = (ex.get("target") or {}).get("disks") or []
+        if not fio or not disks:
+            continue
+        col = f"disk_{disks[0]}_{'r' if job == 'seqread' else 'w'}mbs"
+        active = [v for v in _vals(_rows(samples, ph["name"]), col) if v > fio * 0.05]
+        if len(active) < 3:
+            continue
+        # mean (= total bytes / active seconds, same basis as fio), not median: a write burst into the
+        # SLC cache followed by a slower tail would otherwise skew it. The kernel counts MiB/s; fio MB/s.
+        kern = sum(active) / len(active) * 1.048576
+        c = _finish(f"{disks[0]} {('sequential read' if job == 'seqread' else 'sequential write')}", "MB/s", [
+            _src("fio", "throughput", fio, 1, "measured by the benchmark itself at the file level", ph["name"],
+                 unit="MB/s"),
+            _src("kernel", "/proc/diskstats mean", kern, 2, "bytes the drive actually transferred, per second",
+                 ph["name"], unit="MB/s")], 20,
+            agree="The drive moved as much data as fio reports.",
+            disagree="A gap usually comes from filesystem compression (btrfs zstd shrinks writes), encryption "
+                     "or RAID layers between the file and the drive, or a drive that pauses for garbage "
+                     "collection (the median hides bursts).")
+        if c:
+            out.append(c)
+    return out
+
+
+def gpu_scores(phases, samples, specs, plan):
+    srcs = []
+    rank = 1
+    for ph in phases:
+        if ph["name"] != "gpu_graphics":
+            continue
+        for r in ph.get("results", []):
+            if "score" in r["metric"]:
+                srcs.append(_src(r["tool"], r["metric"], r["value"], rank, "", ph["name"], unit="points"))
+                rank += 1
+    if len(srcs) < 2:
+        return None
+    return _finish("GPU graphics scores", "points", srcs, 0, comparable=False,
+                   agree="Each suite uses its own scale, so these can't be compared with each other. "
+                         "Compare each one with your previous runs or other systems running the same version "
+                         "and settings.")
+
+
+def gpu_compute(phases, samples, specs, plan):
+    """clpeak through Vulkan vs OpenCL on the same GPU: same silicon, so they should agree."""
+    ph = next((p for p in phases if p["name"] == "gpu_compute"), None)
+    if not ph:
+        return None
+    res = {r["metric"]: r["value"] for r in ph.get("results", []) if r["tool"] == "clpeak"}
+    out = []
+    peak_bw = ((ph.get("extra", {}).get("vendor_monitor") or {}).get("peaks") or {}).get("vram_peak_gbs")
+    trust = {"Vulkan": "RADV/Vulkan compute is the mature, game-tested path on Mesa",
+             "OpenCL": "OpenCL (rusticl / vendor runtime); a younger path on Mesa, may trail Vulkan"}
+    for label, unit, ceiling, thr in (
+            ("global memory bandwidth", "GB/s",
+             {"value": peak_bw, "why": f"amdgpu reports {peak_bw:g} GB/s peak VRAM bandwidth "
+                                       "(bus width x memory clock)"} if peak_bw else None, 15),
+            ("fp32 compute", "GFLOPS", None, 15)):
+        srcs = []
+        for rank, api in enumerate(("Vulkan", "OpenCL"), 1):
+            v = res.get(f"{label} ({api})")
+            if v is not None:
+                note = (f"{100 * v / peak_bw:.0f}% of the theoretical peak (80-95% is typical)"
+                        if ceiling and peak_bw else None)
+                srcs.append(_src("clpeak", f"{label} ({api})", v, rank, trust[api], ph["name"], note, unit))
+        c = _finish(f"GPU {label}", unit, srcs, thr, ceiling,
+                    agree="Both compute APIs reach the same hardware limit.",
+                    disagree="A large gap between APIs on the same GPU points at the driver for the "
+                             "slower API, not the hardware.")
+        if c:
+            out.append(c)
+    return out
+
+
+CHECKS = (memory_bandwidth, cpu_scaling, cpu_clock_power, gpu_sensors, disk_vs_kernel, gpu_compute,
+          gpu_scores)
+
+
+def analyse(phases: list[dict], samples: list[dict], specs: dict, plan: dict) -> list[dict]:
+    out = []
+    for fn in CHECKS:
+        try:
+            r = fn(phases, samples, specs, plan or {})
+        except Exception as e:   # a broken check must never break the report
+            r = {"quantity": fn.__name__, "unit": "", "sources": [], "severity": "info",
+                 "verdict": f"check failed: {type(e).__name__}: {e}"}
+        if isinstance(r, list):
+            out += [x for x in r if x]
+        elif r:
+            out.append(r)
+    return out
+
+
+def as_findings(checks: list[dict]) -> list[dict]:
+    """Disagreements also show up in the findings list, so they aren't missed."""
+    return [{"component": "Cross-check", "severity": "warning", "title": f"Tools disagree: {c['quantity']}",
+             "detail": c["verdict"], "phase": None, "t": None}
+            for c in checks if c.get("severity") == "warning"]

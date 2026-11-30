@@ -7,8 +7,16 @@ import re
 from .. import tools as T
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][0-9A-Za-z]")
+
+
+def strip_ansi(text: str | None) -> str:
+    """Remove terminal colour / cursor escape codes (y-cruncher, FurMark ... colour their output)."""
+    return _ANSI.sub("", text or "")
+
+
 def num(pattern: str, text: str, group: int = 1, flags: int = 0) -> float | None:
-    m = re.search(pattern, text or "", flags)
+    m = re.search(pattern, strip_ansi(text), flags)
     if not m:
         return None
     try:
@@ -23,8 +31,10 @@ def start_root_monitor(ctx, key: str, args: list[str], raw: str):
     if not path:
         return None
     if not ctx.sudo:
+        ctx.skip_tool(key, "needs root - sudo not available")
         return None
-    return ctx.background(["sudo", "-n", path, *args], raw)
+    # keep_tty: sudo's credential cache is per terminal; a new session would lose it
+    return ctx.background(["sudo", "-n", path, *args], raw, keep_tty=True, tool=key)
 
 
 def turbostat_args() -> list[str]:

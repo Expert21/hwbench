@@ -1,0 +1,35 @@
+$ /usr/bin/sysbench cpu --cpu-max-prime=20000 --threads=16 --time=30 run
+# exit=0 timed_out=False
+sysbench 1.0.20 (using system LuaJIT 2.1.1720049189)
+
+Running the test with following options:
+Number of threads: 16
+Initializing random number generator from current time
+
+
+Prime numbers limit: 20000
+
+Initializing worker threads...
+
+Threads started!
+
+CPU speed:
+    events per second: 19978.61
+
+General statistics:
+    total time:                          30.0006s
+    total number of events:              599382
+
+Latency (ms):
+         min:                                    0.41
+         avg:                                    0.80
+         max:                                    4.84
+         95th percentile:                        0.81
+         sum:                               479952.95
+
+Threads fairness:
+    events (avg/stddev):           37461.3750/524.94
+    execution time (avg/stddev):   29.9971/0.00
+
+
+

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -21,12 +22,12 @@ sys.dont_write_bytecode = True   # "nothing written to disk" includes __pycache_
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from suite import VERSION, cleanup, hw as HW, installer, specs as SPECS, throttle  # noqa: E402
+from suite import VERSION, cleanup, crosscheck as CC, hw as HW, installer, plan as PLAN, specs as SPECS, throttle  # noqa: E402
 from suite import tools as T  # noqa: E402
 from suite.bench import cpu, disk, gpu, mem, net  # noqa: E402
 from suite.report import html as HTML, md as MD  # noqa: E402
 from suite.report.json_out import atomic_write, write_json, previous_run, compare  # noqa: E402
-from suite.runner import Context, ReportWriter, guarded  # noqa: E402
+from suite.runner import Context, ReportWriter, guarded, build_coverage  # noqa: E402
 from suite.sensors import Sampler  # noqa: E402
 from suite.util import info, warn, error, bold, green, red, yellow, dim, is_tty, ask, run  # noqa: E402
 
@@ -43,8 +44,11 @@ def parse_args(argv=None):
     p.add_argument("--only", metavar="LIST", help=f"comma list of components to run ({','.join(COMPONENTS)})")
     p.add_argument("--skip", metavar="LIST", help="comma list of components to skip")
     p.add_argument("--iperf", metavar="HOST", help="run iperf3 network test against an iperf3 server")
-    p.add_argument("--disk-path", default=HERE, help="directory on the drive to benchmark (default: this folder)")
-    p.add_argument("--disk-size", default=None, help="fio test file size (default 1G quick / 2G full)")
+    p.add_argument("--disk-path", default=None,
+                   help="benchmark only the drive holding this directory (default: full runs test every "
+                        "drive with a writable mount; quick runs test the drive holding this folder)")
+    p.add_argument("--disk-size", default=None,
+                   help="fio test file size (default 1G quick / 2x RAM up to 16G full, trimmed to free space)")
     p.add_argument("--tool-path", action="append", default=[], metavar="NAME=PATH",
                    help="use a manually downloaded tool binary, e.g. furmark=/opt/FurMark2/furmark")
     p.add_argument("--results-dir", default=os.path.join(HERE, "results"), help="where run folders are created")
@@ -53,8 +57,15 @@ def parse_args(argv=None):
     p.add_argument("--no-install", action="store_true", help="never install; missing required tools = error")
     p.add_argument("--no-sudo", action="store_true", help="don't ask for sudo for root-only extras")
     p.add_argument("--no-open", action="store_true", help="don't open the HTML report at the end")
+    p.add_argument("--reanalyse", metavar="RUN_DIR",
+                   help="rebuild findings, cross-checks and reports of an existing run from its raw files "
+                        "(no benchmarks run)")
     p.add_argument("--version", action="version", version=f"hwbench {VERSION}")
     a = p.parse_args(argv)
+    a.disk_path_given = a.disk_path is not None
+    a.disk_size_given = a.disk_size is not None
+    if a.disk_path is None:
+        a.disk_path = HERE
 
     comps = set(COMPONENTS)
     if a.only:
@@ -77,7 +88,7 @@ def parse_args(argv=None):
         k, v = tp.split("=", 1)
         a.overrides[k.strip()] = os.path.abspath(os.path.expanduser(v.strip()))
     if a.disk_size is None:
-        a.disk_size = "1G" if a.quick else "2G"
+        a.disk_size = "1G" if a.quick else "2G"   # fallback only; the run plan picks the real size
     if "disk" in comps and not os.path.isdir(a.disk_path):
         p.error(f"--disk-path {a.disk_path} is not a directory")
     if a.interval < 0.25:
@@ -153,10 +164,193 @@ def idle_phase(ctx, name: str, title: str, secs: float) -> None:
         ph.post.append(summarise)
 
 
+def finalize_findings(phases, samples, thresholds, specs, checks):
+    findings, verdict = throttle.analyse(phases, samples, thresholds, specs)
+    extra = CC.as_findings(checks)
+    if extra:
+        order = {"throttling": 0, "warning": 1, "info": 2, "ok": 3}
+        findings = sorted(findings + extra, key=lambda f: order.get(f["severity"], 9))
+        n = len(extra)
+        verdict += f"; {n} tool disagreement{'s' if n != 1 else ''} (see Cross-checks)"
+    return findings, verdict
+
+
+def _load_samples(path: str) -> list[dict]:
+    import csv
+    rows = []
+    try:
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f):
+                row = {}
+                for k, v in r.items():
+                    if k in ("time", "phase"):
+                        row[k] = v
+                    elif v in ("", None):
+                        row[k] = None
+                    else:
+                        try:
+                            row[k] = float(v)
+                        except ValueError:
+                            row[k] = v
+                rows.append(row)
+    except OSError:
+        pass
+    return rows
+
+
+def _reparse(data: dict, raw_dir: str) -> None:
+    """Re-read raw tool output with the current parsers (fixes for runs made by older versions)."""
+    from suite.bench.common import num as _num, strip_ansi
+    from suite.bench import gpu as G
+    cores = (data.get("specs", {}).get("cpu") or {}).get("cores")
+    threads = (data.get("specs", {}).get("cpu") or {}).get("threads")
+    gname = next((g.get("name") for g in data.get("specs", {}).get("gpu", {}).get("gpus", []) if g.get("primary")), None)
+    gpci = next((g.get("pci") for g in data.get("specs", {}).get("gpu", {}).get("gpus", []) if g.get("primary")), None)
+
+    def has(ph, tool, metric):
+        return any(r["tool"] == tool and r["metric"] == metric for r in ph["results"])
+
+    def add(ph, metric, value, unit, tool, better="higher", **kw):
+        if value is not None and not has(ph, tool, metric):
+            r = {"metric": metric, "value": round(float(value), 3), "unit": unit, "tool": tool, "better": better}
+            r.update({k: v for k, v in kw.items() if v})
+            ph["results"].append(r)
+
+    for ph in data.get("phases", []):
+        ph.setdefault("failed_tools", [])
+        raw = lambda n: os.path.join(raw_dir, f"{n}.txt")  # noqa: E731
+        if ph["name"] in ("cpu_single", "cpu_multi") and os.path.exists(raw(f"{ph['name']}_ycruncher")):
+            out = strip_ansi(open(raw(f"{ph['name']}_ycruncher"), errors="replace").read())
+            secs = _num(r"Total Computation Time:\s*([\d.]+)\s*seconds", out)
+            size = re.search(r"bench (\S+)", out)
+            if secs:
+                ph["notes"] = [n for n in ph["notes"] if not n.startswith("y-cruncher failed")]
+                add(ph, f"pi {size.group(1) if size else '?'} time", secs, "s", "y-cruncher", "lower")
+                eff = _num(r"Multi-core Efficiency:\s*([\d.]+)\s*%", out)
+                if ph["name"] == "cpu_multi" and eff:
+                    add(ph, "multi-core efficiency", eff, "%", "y-cruncher", "info")
+                if ph["status"] == "partial" and not any("failed" in n for n in ph["notes"]):
+                    ph["status"] = "ok"
+        if ph["name"] == "cpu_multi" and cores:
+            x = next((r["value"] for r in ph["results"] if r["metric"] == "scaling vs 1 thread"), None)
+            ph["results"] = [r for r in ph["results"] if r["metric"] != "scaling efficiency"]
+            if x:
+                add(ph, "scaling efficiency per core", 100 * x / cores, "%", "sysbench", "info")
+                if threads and threads > cores:
+                    add(ph, "SMT uplift", 100 * (x / cores - 1), "%", "sysbench", "info")
+        if ph["name"] == "mem":
+            for r in ph["results"]:
+                if r["tool"] == "sysbench":
+                    r["confidence"] = "low"
+                elif r["tool"] == "STREAM-style":
+                    r["confidence"] = "high"
+        if ph["name"] == "gpu_sustained" and os.path.exists(raw("gpu_sustained_furmark")):
+            f = G.parse_furmark(open(raw("gpu_sustained_furmark"), errors="replace").read(), gname)
+            add(ph, "avg FPS", f.get("fps_avg"), "FPS", "furmark")
+            add(ph, "min FPS", f.get("fps_min"), "FPS", "furmark")
+            add(ph, "max FPS", f.get("fps_max"), "FPS", "furmark")
+            add(ph, "max GPU temperature (FurMark's sensor)", f.get("max_temp"), "°C", "furmark", "info")
+            add(ph, "max core clock (FurMark's sensor)", f.get("max_clock"), "MHz", "furmark", "info")
+        if ph["name"] in ("gpu_graphics", "gpu_sustained", "gpu_compute"):
+            ph.setdefault("extra", {})["vendor_monitor"] = G.monitor_findings(raw_dir, ph["name"], gpci)
+        if ph.get("component") == "disk" and "job" not in ph.get("extra", {}):
+            ph.setdefault("extra", {})["job"] = ph["name"].rsplit("_", 1)[-1]
+        tgt = (ph.get("extra") or {}).get("target")
+        if ph.get("component") == "disk" and tgt and tgt.get("path") and "stack" not in tgt \
+                and os.path.isdir(tgt["path"]):
+            tgt["stack"] = HW.storage_stack(tgt["path"])
+        if ph["name"] == "gpu_compute" and os.path.exists(raw("gpu_compute_clpeak")) and not ph["results"]:
+            # clpeak 3.x output (older versions of this script couldn't parse it); keep only the
+            # benchmarked GPU - an unrestricted fallback run also covered the iGPU and the CPU
+            res = G.clpeak3_parse(open(raw("gpu_compute_clpeak"), errors="replace").read())
+            key = (gname or "").lower().replace("amd radeon ", "").replace("nvidia geforce ", "")
+            res = {d: v for d, v in res.items() if key and key in d.lower()}
+            if res:
+                for dev, v in res.items():
+                    api = dev.split(":", 1)[0]
+                    for k, label, unit in G.CLPEAK3_METRICS:
+                        add(ph, f"{label} ({api})", v.get(k), unit, "clpeak")
+                ph["extra"]["all_devices"] = res
+                ph["failed_tools"] = [t for t in ph.get("failed_tools", []) if t.get("tool") != "clpeak"]
+                ph["notes"] = [n for n in ph["notes"] if not n.startswith("clpeak failed")] + [
+                    "re-parsed clpeak 3.x output; this run's clpeak also benchmarked the iGPU and CPU "
+                    "(fixed: now only the graphics card runs)"]
+                ph["status"] = "ok"
+
+
+def reanalyse(run_dir: str, args) -> int:
+    run_dir = os.path.abspath(run_dir)
+    path = os.path.join(run_dir, "report.json")
+    try:
+        import json
+        data = json.load(open(path))
+    except (OSError, ValueError) as e:
+        error(f"cannot read {path}: {e}")
+        return 1
+    samples = _load_samples(os.path.join(run_dir, "samples.csv"))
+    _reparse(data, os.path.join(run_dir, "raw"))
+    phases = data.get("phases", [])
+    specs = data.get("specs", {})
+    mem = specs.get("memory", {})
+    if mem.get("dimms"):
+        mem.update(SPECS.theoretical_bandwidth(mem["dimms"]))
+    plan = data.get("plan") or {}
+    if not plan.get("cpu") and specs.get("cpu"):
+        plan["cpu"] = {"cores": specs["cpu"].get("cores"), "threads": specs["cpu"].get("threads")}
+    # settings that decide whether a result can be compared with the previous run (older versions
+    # didn't record them; the plan has them)
+    gp = plan.get("gpu") or {}
+    res_s = lambda k: "x".join(map(str, gp.get(k) or [])) or "default"  # noqa: E731
+    for ph in phases:
+        ex = ph.setdefault("extra", {})
+        if "settings" in ex or not plan:
+            continue
+        if ph["name"] == "gpu_graphics" and gp:
+            ex["settings"] = {"resolution": res_s("resolution"), "vkmark_size": res_s("vkmark_size")}
+        elif ph["name"] == "gpu_sustained" and gp:
+            ex["settings"] = {"resolution": res_s("resolution"), "secs": gp.get("sustained_secs")}
+        elif ph["name"] == "mem" and plan.get("mem"):
+            ex["settings"] = {"stream_elements": plan["mem"].get("stream_elements"),
+                              "sysbench_secs": plan["mem"].get("sysbench_secs")}
+    prev = previous_run(os.path.dirname(run_dir), run_dir, bool(data.get("meta", {}).get("quick")), older_only=True)
+    data["previous_run"] = (prev or {}).get("meta", {}).get("started")
+    data["comparison"] = compare(prev, phases)
+    data["crosschecks"] = CC.analyse(phases, samples, specs, plan)
+    data["findings"], data["verdict"] = finalize_findings(phases, samples, data.get("thresholds", {}), specs,
+                                                          data["crosschecks"])
+    data["sensor_stats"] = throttle.sensor_stats(phases, samples, data.get("columns", []))
+    ledger = data.get("ledger")
+    if ledger is None:   # runs from older versions: infer which tools ran from their raw output files
+        ledger = {}
+        keys = sorted((t["tool"] for t in data.get("tools", [])), key=len, reverse=True)
+        for fn in sorted(os.listdir(os.path.join(run_dir, "raw"))):
+            stem = fn.rsplit(".", 1)[0].replace("ycruncher", "y-cruncher")
+            key = next((k for k in keys if stem.endswith("_" + k) or f"_{k}_" in stem), None)
+            if key:
+                size = os.path.getsize(os.path.join(run_dir, "raw", fn))
+                e = ledger.setdefault(key, {"attempts": 0, "ok": 0, "phases": [], "skipped": []})
+                e["attempts"] += 1
+                e["ok"] += size > 200
+    data["coverage"] = build_coverage(data.get("tools", []), phases, ledger,
+                                      data.get("meta", {}).get("components", []))
+    data.setdefault("meta", {})["reanalysed"] = datetime.now().isoformat(timespec="seconds")
+    write_json(path, data)
+    atomic_write(os.path.join(run_dir, "report.md"), MD.render(data))
+    atomic_write(os.path.join(run_dir, "report.html"), HTML.render(data, samples))
+    info(f"re-analysed {run_dir}")
+    print(bold("Verdict: ") + (data["verdict"] or ""))
+    for f in data["findings"]:
+        if f["severity"] in ("throttling", "warning"):
+            print(f"  {f['severity'].upper():<11} {f['component']}: {f['title']}")
+    return 0
+
+
 def main(argv=None) -> int:
     # make sure Ctrl-C raises KeyboardInterrupt even if the parent shell set SIGINT to "ignore"
     signal.signal(signal.SIGINT, signal.default_int_handler)
     args = parse_args(argv)
+    if args.reanalyse:
+        return reanalyse(args.reanalyse, args)
     print(bold(f"hwbench {VERSION}") + dim(f"  ({'quick' if args.quick else 'full'} run, components: "
                                            f"{', '.join(sorted(args.components))})"))
 
@@ -195,14 +389,23 @@ def main(argv=None) -> int:
     os.makedirs(raw_dir, exist_ok=True)
     work_dir = cleanup.make_dir(prefix="hwbench-")
 
-    target = HW.block_device_for_path(args.disk_path) if "disk" in args.components else {"dev": None, "disks": []}
-    sampler = Sampler(hw, os.path.join(run_dir, "samples.csv"), args.interval,
-                      extra_disks=[d for d in [target.get("dev"), *target.get("disks", [])] if d])
-
     info("collecting hardware specs...")
     specs = SPECS.collect(hw, tools, sudo)
+    plan = PLAN.build(hw, specs, tools, args)
+    models = {d.get("name"): d.get("model") for d in specs.get("storage", {}).get("disks", [])}
+    targets = (plan.get("disk") or {}).get("targets", [])
+    for t in targets:
+        if t.get("disks"):
+            t["model"] = models.get(t["disks"][0])
+    if targets:
+        info("drives to benchmark: " + ", ".join(
+            f"{'/'.join(t.get('disks') or [])} -> {t['path']}" if t.get("path") else
+            f"{'/'.join(t.get('disks') or [])} (skipped: {t.get('skip')})" for t in targets))
+    disk_devs = [d for t in targets if t.get("path") for d in [t.get("dev"), *t.get("disks", [])] if d]
+    sampler = Sampler(hw, os.path.join(run_dir, "samples.csv"), args.interval,
+                      extra_disks=list(dict.fromkeys(disk_devs)))
 
-    state = {"status": "running", "findings": [], "verdict": None, "finished": None}
+    state = {"status": "running", "findings": [], "verdict": None, "finished": None, "crosschecks": []}
     prev = previous_run(args.results_dir, run_dir, args.quick)
 
     def build() -> dict:
@@ -224,6 +427,10 @@ def main(argv=None) -> int:
             "columns": sampler.columns,
             "previous_run": (prev or {}).get("meta", {}).get("started"),
             "comparison": compare(prev, phases),
+            "plan": plan,
+            "crosschecks": state["crosschecks"],
+            "coverage": build_coverage([t.as_dict() for t in tools], phases, ctx.ledger, sorted(args.components)),
+            "ledger": ctx.ledger,
         }
 
     def write_reports() -> None:
@@ -234,6 +441,7 @@ def main(argv=None) -> int:
     writer = ReportWriter(write_reports)
     ctx = Context(args, tools, hw, sampler, work_dir, raw_dir, on_change=writer.poke)
     ctx.sudo = sudo
+    ctx.plan = plan
 
     info(f"results: {run_dir}")
     info(f"live reports (updated after every phase): {os.path.join(run_dir, 'report.md')}")
@@ -253,7 +461,7 @@ def main(argv=None) -> int:
         if "mem" in comps:
             guarded(mem.run_mem, ctx)
         if "disk" in comps:
-            guarded(disk.run_disk, ctx, target)
+            guarded(disk.run_disk, ctx, targets)
         if "gpu" in comps:
             if not hw.gpus:
                 ctx.skipped_phase("gpu_graphics", "gpu", "GPU graphics", "no GPU detected")
@@ -284,8 +492,10 @@ def main(argv=None) -> int:
         sampler.stop()
         state["finished"] = datetime.now().isoformat(timespec="seconds")
         phases = [p.as_dict() for p in ctx.phases]
-        state["findings"], state["verdict"] = throttle.analyse(phases, sampler.snapshot(),
-                                                               sampler.thresholds, specs)
+        samples = sampler.snapshot()
+        state["crosschecks"] = CC.analyse(phases, samples, specs, plan)
+        state["findings"], state["verdict"] = finalize_findings(phases, samples, sampler.thresholds, specs,
+                                                                state["crosschecks"])
         if state["status"] != "complete":
             state["verdict"] += f" (incomplete run: {state['status']})"
         writer.stop()       # final synchronous MD/JSON write

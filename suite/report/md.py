@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..util import human_bytes
+from ..plan import summary_rows
 
 ICON = {"throttling": "✖ THROTTLING", "warning": "⚠ warning", "info": "ℹ info", "ok": "✓ ok"}
 
@@ -20,6 +21,8 @@ def _fmt(v) -> str:
 def _delta(d: dict | None, better: str) -> str:
     if not d:
         return ""
+    if d.get("changed"):
+        return "≠ settings"
     pct = d["delta_pct"]
     if better == "info":
         return f"{pct:+.1f}%"
@@ -149,11 +152,42 @@ def render(data: dict) -> str:
             continue
         for i, r in enumerate(ph["results"]):
             d = cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")
+            low = " ⚠ low confidence" if r.get("confidence") == "low" else ""
             L.append(f"| {ph['title'] if i == 0 else ''} | {ph['status'] if i == 0 else ''} | {r['tool']} | "
-                     f"{r['metric']} | {_fmt(r['value'])} {r['unit']} | {_delta(d, r['better'])} |")
+                     f"{r['metric']}{low} | {_fmt(r['value'])} {r['unit']} | {_delta(d, r['better'])} |")
         for n in ph["notes"]:
             L.append(f"| | | | note | {n.replace('|', '/')[:200]} | |")
+        why = next((d["changed"] for r in ph["results"]
+                    if (d := cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")) and d.get("changed")), None)
+        if why:
+            L.append(f"| | | | vs last run | {why.replace('|', '/')} | |")
     L.append("")
+
+    checks = data.get("crosschecks") or []
+    if checks:
+        L.append("## Cross-checks (same quantity, different tools)")
+        L.append("")
+        L.append("When several tools measure the same thing, they're compared here. ★ marks the most "
+                 "trustworthy source; ✖ marks a value that's physically impossible for this hardware.")
+        L.append("")
+        for c in checks:
+            icon = "⚠" if c.get("severity") == "warning" else "✓"
+            L.append(f"### {icon} {c['quantity']}")
+            L.append("")
+            if c.get("ceiling"):
+                L.append(f"Hardware ceiling: **{c['ceiling']['value']:g} {c['unit']}**. {c['ceiling']['why']}.")
+                L.append("")
+            L.append("| | Tool | Measurement | Value | vs ★ | Why / note |")
+            L.append("|---|---|---|---|---|---|")
+            for src in c.get("sources", []):
+                mark = "★" if src.get("reference") else ("✖" if src.get("impossible") else "")
+                vs = f"{src['vs_reference_pct']:+.1f}%" if "vs_reference_pct" in src else ""
+                why = "; ".join(x for x in (src.get("trust"), src.get("note")) if x)
+                L.append(f"| {mark} | {src['tool']} | {src['metric']} | {_fmt(src['value'])} {c['unit']} | {vs} | "
+                         f"{why.replace('|', '/')} |")
+            L.append("")
+            L.append(f"**Verdict:** {c['verdict']}")
+            L.append("")
 
     stats = data.get("sensor_stats", {})
     if stats:
@@ -178,6 +212,27 @@ def render(data: dict) -> str:
                 v = s.get(c)
                 cells.append(f"{v['max']:g} / {v['avg']:g}" if v else "—")
             L.append(f"| {titles.get(ph, ph)} | " + " | ".join(cells) + " |")
+        L.append("")
+
+    cov = data.get("coverage") or []
+    if cov:
+        L.append("## Coverage (did every tool run?)")
+        L.append("")
+        L.append("| Component | Tool | Pool | Outcome | Detail |")
+        L.append("|---|---|---|---|---|")
+        for r in sorted(cov, key=lambda r: (r["component"], r["tool"])):
+            L.append(f"| {r['component']} | {r['tool']} | {r['pool']} | {r['status']} | "
+                     f"{r['detail'].replace('|', '/')[:240]} |")
+        L.append("")
+
+    plan_rows = summary_rows(data.get("plan") or {})
+    if plan_rows:
+        L.append("## Run plan (options chosen from your hardware)")
+        L.append("")
+        L.append("| Component | Option | Value and why |")
+        L.append("|---|---|---|")
+        for comp, k, v in plan_rows:
+            L.append(f"| {comp} | {k} | {v.replace('|', '/')} |")
         L.append("")
 
     L.append("## Tools")

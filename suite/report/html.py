@@ -6,6 +6,7 @@ import html
 import json
 
 from .md import hardware_rows, friendly_col, _fmt, _delta
+from ..plan import summary_rows
 
 CHARTS = [
     # id, title, unit, [(column, label)], threshold key(s)
@@ -91,9 +92,20 @@ details summary{cursor:pointer;color:var(--text-secondary)}
 <div class="card"><table><thead><tr><th>Phase</th><th>Tool</th><th>Metric</th><th style="text-align:right">Result</th><th style="text-align:right">vs last run</th></tr></thead>
 <tbody>__RESULTS__</tbody></table>__PREV__</div>
 
+<h2>Cross-checks</h2>
+<p class="note">When several tools measure the same thing they're compared here. ★ = most trustworthy source, ✖ = physically impossible for this hardware.</p>
+__CROSS__
+
 <h2>Sensor table by phase</h2>
 <div class="card"><details><summary>Show min / avg / max for every sensor in every phase</summary>__STATS__</details>
 <p class="note">Every reading is also in <code>samples.csv</code> next to this file.</p></div>
+
+<h2>Coverage</h2>
+<div class="card"><table><thead><tr><th>Component</th><th>Tool</th><th>Outcome</th><th>Detail</th></tr></thead>
+<tbody>__COVERAGE__</tbody></table></div>
+
+<h2>Run plan</h2>
+<div class="card"><details><summary>Options chosen from your hardware, and why</summary><table><tbody>__PLAN__</tbody></table></details></div>
 
 <h2>Tools</h2>
 <div class="card"><table><thead><tr><th>Pool</th><th>Tool</th><th>Status</th><th>Used for</th><th>Detail</th></tr></thead>
@@ -230,11 +242,16 @@ def render(data: dict, samples: list[dict]) -> str:
             d = cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")
             delta = _delta(d, r["better"])
             cls = "up" if delta.startswith("▲") else "down" if delta.startswith("▼") else ""
+            low = " <span class='note'>(low confidence)</span>" if r.get("confidence") == "low" else ""
             rrows.append(f"<tr><td>{_e(ph['title']) if i == 0 else ''}</td><td>{_e(r['tool'])}</td>"
-                         f"<td>{_e(r['metric'])}</td><td class='num'>{_e(_fmt(r['value']))} {_e(r['unit'])}</td>"
+                         f"<td>{_e(r['metric'])}{low}</td><td class='num'>{_e(_fmt(r['value']))} {_e(r['unit'])}</td>"
                          f"<td class='num {cls}'>{_e(delta)}</td></tr>")
         for n in ph["notes"]:
             rrows.append(f"<tr><td></td><td colspan='4' class='note'>{_e(n)}</td></tr>")
+        why = next((d["changed"] for r in ph["results"]
+                    if (d := cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")) and d.get("changed")), None)
+        if why:
+            rrows.append(f"<tr><td></td><td colspan='4' class='note'>vs last run: {_e(why)}</td></tr>")
     prev = (f"<p class='note'>Compared with the previous run from {_e(data['previous_run'])}.</p>"
             if data.get("previous_run") else "")
 
@@ -254,18 +271,49 @@ def render(data: dict, samples: list[dict]) -> str:
                     f"<td>{_e(t['purpose'])}</td><td class='note'>{_e(t.get('version') or t.get('note') or '')}</td></tr>"
                     for t in data.get("tools", []))
 
+    cross = []
+    for c in data.get("crosschecks") or []:
+        role = "warning" if c.get("severity") == "warning" else "good"
+        ceil = (f"<p class='note'>Hardware ceiling: <b>{_e(c['ceiling']['value'])} {_e(c['unit'])}</b>. "
+                f"{_e(c['ceiling']['why'])}.</p>" if c.get("ceiling") else "")
+        rows = []
+        for s_ in c.get("sources", []):
+            mark = "★" if s_.get("reference") else ("✖" if s_.get("impossible") else "")
+            vs = f"{s_['vs_reference_pct']:+.1f}%" if "vs_reference_pct" in s_ else ""
+            why = "; ".join(x for x in (s_.get("trust"), s_.get("note")) if x)
+            rows.append(f"<tr><td>{mark}</td><td>{_e(s_['tool'])}</td><td>{_e(s_['metric'])}</td>"
+                        f"<td class='num'>{_e(_fmt(s_['value']))} {_e(c['unit'])}</td><td class='num'>{vs}</td>"
+                        f"<td class='note'>{_e(why)}</td></tr>")
+        cross.append(f"<div class='card'><h3 style='font-size:14px;margin:0 0 8px'>"
+                     f"<span class='dot' style='background:var(--{role})'></span> {_e(c['quantity'])}</h3>{ceil}"
+                     "<table><thead><tr><th></th><th>Tool</th><th>Measurement</th><th style='text-align:right'>"
+                     "Value</th><th style='text-align:right'>vs ★</th><th>Why / note</th></tr></thead><tbody>"
+                     + "".join(rows) + f"</tbody></table><p><b>Verdict:</b> {_e(c['verdict'])}</p></div>")
+    cov = "".join(f"<tr><td>{_e(r['component'])}</td><td>{_e(r['tool'])}</td><td>{_e(r['status'])}</td>"
+                  f"<td class='note'>{_e(r['detail'])}</td></tr>"
+                  for r in sorted(data.get("coverage") or [], key=lambda r: (r["component"], r["tool"])))
+    plan_html = "".join(f"<tr><td>{_e(c)}</td><td>{_e(k)}</td><td class='note'>{_e(v)}</td></tr>"
+                        for c, k, v in summary_rows(data.get("plan") or {}))
+
     keep_cols = {"t", "phase"} | {s["col"] for c in _chart_configs(data) for s in c["series"]}
     slim = [{k: v for k, v in r.items() if k in keep_cols} for r in samples]
     if len(slim) > 4000:   # keep the page light on very long runs
         step = len(slim) // 4000 + 1
         slim = slim[::step]
-    short = {"idle": "idle", "cpu_single": "CPU 1T", "cpu_multi": "CPU MT", "cpu_sustained": "CPU load",
+
+    def _short(name: str) -> str:
+        if name.startswith("disk_") and name.count("_") >= 2:
+            dev, job = name[5:].rsplit("_", 1)
+            jobs = {"seqwrite": "seq W", "seqread": "seq R", "randread": "4K R", "randwrite": "4K W"}
+            return f"{dev[:7]} {jobs.get(job, job)}"
+        return short.get(name, name)
+    short = {"idle": "idle", "cpu_stress_all": "CPU all", "cpu_single": "CPU 1T", "cpu_multi": "CPU MT", "cpu_sustained": "CPU load",
              "mem": "RAM", "disk_seqwrite": "seq W", "disk_seqread": "seq R", "disk_randread": "4K R",
              "disk_randwrite": "4K W", "gpu_graphics": "GPU", "gpu_compute": "compute",
              "gpu_sustained": "GPU load", "net": "net", "cooldown": "cooldown"}
     js = {
         "samples": slim,
-        "phases": [{"name": p["name"], "short": short.get(p["name"], p["name"]), "t_start": p["t_start"],
+        "phases": [{"name": p["name"], "short": _short(p["name"]), "t_start": p["t_start"],
                     "t_end": p["t_end"]} for p in data.get("phases", []) if p["status"] != "skipped"],
         "phaseTitles": {**titles, "-": "between phases", "setup": "setup"},
         "markers": [{"t": f["t"], "component": f["component"]} for f in data.get("findings", [])
@@ -277,6 +325,8 @@ def render(data: dict, samples: list[dict]) -> str:
     out = TEMPLATE
     for k, v in {"__TITLE__": _e(title), "__SUBTITLE__": _e(sub), "__VERDICT__": verdict,
                  "__FINDINGS__": "".join(frows), "__HARDWARE__": hw, "__RESULTS__": "".join(rrows),
-                 "__PREV__": prev, "__STATS__": "".join(stat_html), "__TOOLS__": trows}.items():
+                 "__PREV__": prev, "__STATS__": "".join(stat_html), "__TOOLS__": trows,
+                 "__CROSS__": "".join(cross) or "<div class='card note'>No overlapping measurements.</div>",
+                 "__COVERAGE__": cov, "__PLAN__": plan_html}.items():
         out = out.replace(k, v)
     return out.replace("__DATA__", payload)

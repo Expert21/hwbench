@@ -7,6 +7,7 @@ import os
 import shutil
 
 from .. import cleanup
+from .. import hw as HW
 from .. import tools as T
 
 
@@ -19,31 +20,62 @@ def _parse_size(s: str) -> int:
 
 
 JOBS = [
-    # name, rw, bs, iodepth, title
-    ("disk_seqwrite", "write", "1M", 16, "Storage sequential write (1M, QD16)"),
-    ("disk_seqread", "read", "1M", 16, "Storage sequential read (1M, QD16)"),
-    ("disk_randread", "randread", "4k", 32, "Storage random read (4K, QD32)"),
-    ("disk_randwrite", "randwrite", "4k", 32, "Storage random write (4K, QD32)"),
+    # suffix, rw, bs, iodepth, title
+    ("seqwrite", "write", "1M", 16, "sequential write (1M, QD16)"),
+    ("seqread", "read", "1M", 16, "sequential read (1M, QD16)"),
+    ("randread", "randread", "4k", 32, "random read (4K, QD32)"),
+    ("randwrite", "randwrite", "4k", 32, "random write (4K, QD32)"),
 ]
 
 
-def run_disk(ctx, target: dict) -> None:
+def _label(target: dict) -> str:
+    disks = target.get("disks") or []
+    return disks[0] if disks else (target.get("dev") or "disk")
+
+
+def run_disk(ctx, targets: list[dict]) -> None:
+    """Benchmark every planned drive. Each drive gets its own phases (disk_<dev>_<job>), so
+    results for one drive can never overwrite another's."""
+    plan = ctx.plan.get("disk", {})
+    for target in targets:
+        label = _label(target)
+        if not target.get("path"):
+            ctx.skipped_phase(f"disk_{label}", "disk", f"Storage {label}",
+                              target.get("skip") or "no writable mount on this drive")
+            continue
+        _run_one(ctx, target, label, plan)
+
+
+def _run_one(ctx, target: dict, label: str, plan: dict) -> None:
     fio = T.avail(ctx.tools, "fio")
-    base = os.path.abspath(ctx.args.disk_path)
-    size = _parse_size(ctx.args.disk_size)
+    base = os.path.abspath(target["path"])
+    size = _parse_size(plan.get("file_size") or ctx.args.disk_size)
     free = shutil.disk_usage(base).free
-    if free < size * 1.2 + (1 << 30):
-        ctx.skipped_phase("disk", "disk", "Storage",
-                          f"not enough free space in {base} ({free >> 20} MiB free, need "
-                          f"{(size * 1.2 + (1 << 30)) // (1 << 20):.0f} MiB)")
-        return
+    margin = 1 << 30
+    if free < size * 1.2 + margin:
+        # trim the planned size to what this drive can spare rather than skipping it
+        trimmed = int((free - margin) / 1.2) & ~((1 << 20) - 1)
+        if trimmed < (512 << 20):
+            ctx.skipped_phase(f"disk_{label}", "disk", f"Storage {label}",
+                              f"not enough free space in {base} ({free >> 20} MiB free)")
+            return
+        size = trimmed
     scratch = cleanup.make_dir(prefix=".hwbench-fio-", parent=base)
     testfile = os.path.join(scratch, "fio-testfile")
     engine = "libaio"
-    for name, rw, bs, qd, title in JOBS:
-        secs = int(ctx.dur(15, 60) if rw == "write" else ctx.dur(10, 30))
+    model = target.get("model")
+    stack = HW.storage_stack(base)
+    for suffix, rw, bs, qd, what in JOBS:
+        name = f"disk_{label}_{suffix}"
+        title = f"Storage {label}{' (' + model + ')' if model else ''} {what}"
+        secs = int(plan.get("seqwrite_secs") or ctx.dur(15, 60)) if rw == "write" else \
+            int(plan.get("other_secs") or ctx.dur(10, 30))
         with ctx.phase(name, "disk", title) as ph:
-            ph.extra["target"] = {"path": base, **target}
+            ph.extra["target"] = {**target, "path": base, "file_size": size, "stack": stack}
+            ph.extra["job"] = suffix
+            ph.extra["settings"] = {"file_size": size, "secs": secs, "fs": stack.get("fs"),
+                                    "encrypted": stack.get("encrypted")}
+            r = None
             for attempt in (engine, "psync"):
                 cmd = [fio, f"--name={name}", f"--filename={testfile}", f"--rw={rw}", f"--bs={bs}",
                        f"--iodepth={qd if attempt != 'psync' else 1}", f"--ioengine={attempt}",
@@ -51,7 +83,7 @@ def run_disk(ctx, target: dict) -> None:
                        "--group_reporting", "--output-format=json"]
                 if rw in ("write", "randwrite"):
                     cmd.append("--end_fsync=1")
-                r = ctx.exec(cmd, timeout=secs + 180, raw_name=f"{name}_fio")
+                r = ctx.exec(cmd, timeout=secs + 300, raw_name=f"{name}_fio")
                 if r.ok:
                     engine = attempt
                     break

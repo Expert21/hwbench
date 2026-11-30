@@ -39,8 +39,12 @@ def _stream_binary(ctx, ph) -> str | None:
 def run_mem(ctx) -> None:
     sb = T.avail(ctx.tools, "sysbench")
     n = os.cpu_count() or 1
-    secs = int(ctx.dur(8, 20))
+    plan = ctx.plan.get("mem", {})
+    secs = int(plan.get("sysbench_secs") or ctx.dur(8, 20))
+    low = ("sysbench's memory test repeatedly walks one small per-thread buffer, so it mostly "
+           "measures CPU cache, not RAM - see Cross-checks")
     with ctx.phase("mem", "mem", "Memory bandwidth") as ph:
+        ph.extra["settings"] = {"stream_elements": plan.get("stream_elements"), "sysbench_secs": secs}
         for oper in ("read", "write"):
             r = ctx.exec([sb, "memory", "--memory-block-size=1M", "--memory-total-size=100000G",
                           f"--memory-oper={oper}", "--memory-access-mode=seq", f"--threads={n}",
@@ -49,14 +53,16 @@ def run_mem(ctx) -> None:
             if mibs is None:
                 ph.fail("sysbench", r.describe_failure() if not r.ok else "could not parse output")
             else:
-                ph.add(f"{oper} bandwidth", mibs * 1.048576 / 1000, "GB/s", "sysbench")
+                ph.add(f"{oper} bandwidth", mibs * 1.048576 / 1000, "GB/s", "sysbench",
+                       confidence="low", why=low)
         # latency-ish: single thread random 4K access
         r = ctx.exec([sb, "memory", "--memory-block-size=4K", "--memory-total-size=100000G",
                       "--memory-oper=read", "--memory-access-mode=rnd", "--threads=1",
                       f"--time={max(5, secs // 2)}", "run"], timeout=secs + 60, raw_name="mem_sysbench")
         mibs = num(r"\(([\d.]+) MiB/sec\)", r.stdout)
         if mibs is not None:
-            ph.add("random 4K read (1 thread)", mibs * 1.048576 / 1000, "GB/s", "sysbench")
+            ph.add("random 4K read (1 thread)", mibs * 1.048576 / 1000, "GB/s", "sysbench",
+                   confidence="low", why=low)
 
         binary = _stream_binary(ctx, ph)
         if binary:
@@ -68,17 +74,19 @@ def run_mem(ctx) -> None:
                         avail = int(line.split()[1]) * 1024
             except OSError:
                 pass
-            elems = 80_000_000 if not ctx.args.quick else 40_000_000
-            while elems > 4_000_000 and elems * 8 * 3 > avail / 3:
+            elems = int(plan.get("stream_elements") or (80_000_000 if not ctx.args.quick else 40_000_000))
+            while elems > 4_000_000 and elems * 8 * 3 > avail / 3:   # free RAM may have shrunk since planning
                 elems //= 2
-            r = ctx.exec([binary, str(elems), "10" if not ctx.args.quick else "5"], timeout=300,
+            reps = int(plan.get("stream_reps") or (10 if not ctx.args.quick else 5))
+            r = ctx.exec([binary, str(elems), str(reps)], timeout=900, tool="gcc",
                          env={"OMP_PROC_BIND": "spread", "OMP_PLACES": "cores"},
                          raw_name="mem_stream")
             got = False
             for k in ("Copy", "Scale", "Add", "Triad"):
                 v = num(rf"{k}:\s*([\d.]+)", r.stdout)
                 if v is not None:
-                    ph.add(f"{k}", v / 1000, "GB/s", "STREAM-style")
+                    ph.add(f"{k}", v / 1000, "GB/s", "STREAM-style", confidence="high",
+                           why=f"streams {elems * 8 / 2**20:.0f} MiB arrays, far larger than the CPU caches")
                     got = True
             if not got:
                 ph.fail("STREAM-style", r.describe_failure() if not r.ok else "could not parse output")

@@ -107,11 +107,74 @@ def memory_info(tools: list[T.Tool], sudo: bool) -> dict:
                     "Locator", "Size", "Type", "Speed", "Configured Memory Speed",
                     "Manufacturer", "Part Number", "Rank")})
             out["dimms"] = sticks
+            out.update(theoretical_bandwidth(sticks))
         else:
             out["dimms_error"] = r.describe_failure()
     elif dmi:
         out["dimms_error"] = "needs root (dmidecode) - sudo not available"
     return out
+
+
+def _mts(v: str | None) -> float | None:
+    m = re.match(r"\s*([\d.]+)\s*(MT/s|MHz)", v or "")
+    return float(m.group(1)) if m else None
+
+
+def theoretical_bandwidth(sticks: list[dict]) -> dict:
+    """Peak DRAM bandwidth = transfer rate x 8 bytes x memory channels.
+
+    Desktop platforms (AM4/AM5, LGA1700/1851) have 2 channels: 2 or 4 DIMMs still means 2
+    channels. DDR5 splits each DIMM into two 32-bit sub-channels, which doesn't change the total."""
+    rates = [_mts(d.get("Configured Memory Speed")) or _mts(d.get("Speed")) for d in sticks]
+    rates = [r for r in rates if r]
+    rated = [_mts(d.get("Speed")) for d in sticks if _mts(d.get("Speed"))]
+    if not rates:
+        return {}
+    channels = min(len(sticks), 2)
+    rate = min(rates)
+    out = {"configured_mts": rate, "channels": channels,
+           "theoretical_gbs": round(rate * 8 * channels / 1000, 1)}
+    if rated and max(rated) > rate * 1.02:
+        out["rated_mts"] = max(rated)
+    # dmidecode's "Speed" is the JEDEC default; an EXPO/XMP kit's real rating is usually only in its
+    # part number ("6000 Series", F5-6000J..., CMK..B6000C36, PVV532G600C30, KF560C36)
+    pn = [(_rated_from_part(d.get("Part Number") or "", d.get("Type") or ""), d.get("Part Number"))
+          for d in sticks]
+    pn = [(v, p) for v, p in pn if v]
+    if pn and max(pn)[0] > max(out.get("rated_mts", 0), rate * 1.02):
+        out["rated_mts"], out["rated_source"] = max(pn)[0], f"part number '{max(pn)[1]}'"
+    return out
+
+
+def _rated_from_part(part: str, kind: str) -> float | None:
+    lo, hi = (4000, 9600) if "DDR5" in kind.upper() else (2133, 5333) if "DDR4" in kind.upper() else (2133, 9600)
+    for rx, mul in ((r"(?<!\d)(\d{4})(?!\d)", 1), (r"G(\d{3})C\d{2}", 10), (r"KF[45](\d{2})C", 100),
+                    (r"(?<!\d)(\d{2})C\d{2}", 100)):
+        for m in re.finditer(rx, part.upper()):
+            v = int(m.group(1)) * mul
+            if lo <= v <= hi:
+                return float(v)
+    return None
+
+
+def vulkan_features(path: str, device_id: str | None) -> dict:
+    """Ray tracing / mesh shader support of one GPU, from the full vulkaninfo dump."""
+    r = run([path], timeout=30)
+    if not r.ok or not device_id:
+        return {}
+    want = device_id.lower()
+    blocks = re.split(r"^GPU(\d+):\s*$", r.stdout, flags=re.M)
+    for i in range(1, len(blocks) - 1, 2):
+        idx, body = blocks[i], blocks[i + 1]
+        m = re.search(r"deviceID\s*=\s*(0x[0-9a-fA-F]+)", body)
+        if m and m.group(1).lower() == want:
+            exts = set(re.findall(r"^\s*(VK_\w+)\s*:\s*extension revision", body, re.M))
+            return {"index": int(idx),
+                    "mesh_shader": "VK_EXT_mesh_shader" in exts,
+                    "ray_query": "VK_KHR_ray_query" in exts,
+                    "ray_tracing_pipeline": "VK_KHR_ray_tracing_pipeline" in exts,
+                    "extension_count": len(exts)}
+    return {}
 
 
 def _vulkan_summary(path: str) -> dict:
@@ -172,6 +235,9 @@ def gpu_info(hw: Hardware, tools: list[T.Tool]) -> dict:
     vk = T.avail(tools, "vulkaninfo")
     if vk:
         out["vulkan"] = _vulkan_summary(vk)
+        g = hw.primary_gpu
+        if g:
+            out["vulkan"]["primary_features"] = vulkan_features(vk, g.device_id)
     egl = T.avail(tools, "eglinfo")
     if egl:
         r = run([egl, "-B"], timeout=20)

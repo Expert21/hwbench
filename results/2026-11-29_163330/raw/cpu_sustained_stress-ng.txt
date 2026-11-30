@@ -1,0 +1,420 @@
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628194] setting to a 10 secs run per stressor
+stress-ng: info:  [628194] dispatching hogs: 16 cpu
+stress-ng: metrc: [628194] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628194]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628194] cpu              126680     10.00    159.29      0.04     12665.53         795.08
+stress-ng: info:  [628194] skipped: 0
+stress-ng: info:  [628194] passed: 16: cpu (16)
+stress-ng: info:  [628194] failed: 0
+stress-ng: info:  [628194] metrics untrustworthy: 0
+stress-ng: info:  [628194] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628213] setting to a 10 secs run per stressor
+stress-ng: info:  [628213] dispatching hogs: 16 cpu
+stress-ng: metrc: [628213] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628213]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628213] cpu              126682     10.00    159.31      0.02     12665.39         795.09
+stress-ng: info:  [628213] skipped: 0
+stress-ng: info:  [628213] passed: 16: cpu (16)
+stress-ng: info:  [628213] failed: 0
+stress-ng: info:  [628213] metrics untrustworthy: 0
+stress-ng: info:  [628213] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628230] setting to a 10 secs run per stressor
+stress-ng: info:  [628230] dispatching hogs: 16 cpu
+stress-ng: metrc: [628230] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628230]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628230] cpu              126645     10.00    159.31      0.03     12661.28         794.85
+stress-ng: info:  [628230] skipped: 0
+stress-ng: info:  [628230] passed: 16: cpu (16)
+stress-ng: info:  [628230] failed: 0
+stress-ng: info:  [628230] metrics untrustworthy: 0
+stress-ng: info:  [628230] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628247] setting to a 10 secs run per stressor
+stress-ng: info:  [628247] dispatching hogs: 16 cpu
+stress-ng: metrc: [628247] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628247]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628247] cpu              126427     10.00    159.27      0.03     12640.91         793.61
+stress-ng: info:  [628247] skipped: 0
+stress-ng: info:  [628247] passed: 16: cpu (16)
+stress-ng: info:  [628247] failed: 0
+stress-ng: info:  [628247] metrics untrustworthy: 0
+stress-ng: info:  [628247] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628264] setting to a 10 secs run per stressor
+stress-ng: info:  [628264] dispatching hogs: 16 cpu
+stress-ng: metrc: [628264] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628264]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628264] cpu              126583     10.00    159.32      0.03     12655.39         794.41
+stress-ng: info:  [628264] skipped: 0
+stress-ng: info:  [628264] passed: 16: cpu (16)
+stress-ng: info:  [628264] failed: 0
+stress-ng: info:  [628264] metrics untrustworthy: 0
+stress-ng: info:  [628264] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628281] setting to a 10 secs run per stressor
+stress-ng: info:  [628281] dispatching hogs: 16 cpu
+stress-ng: metrc: [628281] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628281]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628281] cpu              126497     10.00    159.33      0.02     12647.16         793.84
+stress-ng: info:  [628281] skipped: 0
+stress-ng: info:  [628281] passed: 16: cpu (16)
+stress-ng: info:  [628281] failed: 0
+stress-ng: info:  [628281] metrics untrustworthy: 0
+stress-ng: info:  [628281] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628298] setting to a 10 secs run per stressor
+stress-ng: info:  [628298] dispatching hogs: 16 cpu
+stress-ng: metrc: [628298] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628298]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628298] cpu              126611     10.00    159.32      0.04     12657.55         794.49
+stress-ng: info:  [628298] skipped: 0
+stress-ng: info:  [628298] passed: 16: cpu (16)
+stress-ng: info:  [628298] failed: 0
+stress-ng: info:  [628298] metrics untrustworthy: 0
+stress-ng: info:  [628298] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628317] setting to a 10 secs run per stressor
+stress-ng: info:  [628317] dispatching hogs: 16 cpu
+stress-ng: metrc: [628317] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628317]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628317] cpu              126741     10.00    159.34      0.01     12670.32         795.36
+stress-ng: info:  [628317] skipped: 0
+stress-ng: info:  [628317] passed: 16: cpu (16)
+stress-ng: info:  [628317] failed: 0
+stress-ng: info:  [628317] metrics untrustworthy: 0
+stress-ng: info:  [628317] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628334] setting to a 10 secs run per stressor
+stress-ng: info:  [628334] dispatching hogs: 16 cpu
+stress-ng: metrc: [628334] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628334]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628334] cpu              126728     10.00    159.21      0.03     12670.43         795.88
+stress-ng: info:  [628334] skipped: 0
+stress-ng: info:  [628334] passed: 16: cpu (16)
+stress-ng: info:  [628334] failed: 0
+stress-ng: info:  [628334] metrics untrustworthy: 0
+stress-ng: info:  [628334] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628351] setting to a 10 secs run per stressor
+stress-ng: info:  [628351] dispatching hogs: 16 cpu
+stress-ng: metrc: [628351] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628351]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628351] cpu              126679     10.00    159.20      0.02     12664.47         795.61
+stress-ng: info:  [628351] skipped: 0
+stress-ng: info:  [628351] passed: 16: cpu (16)
+stress-ng: info:  [628351] failed: 0
+stress-ng: info:  [628351] metrics untrustworthy: 0
+stress-ng: info:  [628351] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628375] setting to a 10 secs run per stressor
+stress-ng: info:  [628375] dispatching hogs: 16 cpu
+stress-ng: metrc: [628375] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628375]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628375] cpu              126685     10.00    159.32      0.03     12664.60         795.04
+stress-ng: info:  [628375] skipped: 0
+stress-ng: info:  [628375] passed: 16: cpu (16)
+stress-ng: info:  [628375] failed: 0
+stress-ng: info:  [628375] metrics untrustworthy: 0
+stress-ng: info:  [628375] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628396] setting to a 10 secs run per stressor
+stress-ng: info:  [628396] dispatching hogs: 16 cpu
+stress-ng: metrc: [628396] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628396]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628396] cpu              126599     10.00    159.30      0.03     12657.03         794.57
+stress-ng: info:  [628396] skipped: 0
+stress-ng: info:  [628396] passed: 16: cpu (16)
+stress-ng: info:  [628396] failed: 0
+stress-ng: info:  [628396] metrics untrustworthy: 0
+stress-ng: info:  [628396] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628416] setting to a 10 secs run per stressor
+stress-ng: info:  [628416] dispatching hogs: 16 cpu
+stress-ng: metrc: [628416] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628416]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628416] cpu              126465     10.00    159.30      0.03     12643.04         793.75
+stress-ng: info:  [628416] skipped: 0
+stress-ng: info:  [628416] passed: 16: cpu (16)
+stress-ng: info:  [628416] failed: 0
+stress-ng: info:  [628416] metrics untrustworthy: 0
+stress-ng: info:  [628416] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628443] setting to a 10 secs run per stressor
+stress-ng: info:  [628443] dispatching hogs: 16 cpu
+stress-ng: metrc: [628443] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628443]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628443] cpu              126505     10.00    159.30      0.03     12648.73         794.00
+stress-ng: info:  [628443] skipped: 0
+stress-ng: info:  [628443] passed: 16: cpu (16)
+stress-ng: info:  [628443] failed: 0
+stress-ng: info:  [628443] metrics untrustworthy: 0
+stress-ng: info:  [628443] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628462] setting to a 10 secs run per stressor
+stress-ng: info:  [628462] dispatching hogs: 16 cpu
+stress-ng: metrc: [628462] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628462]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628462] cpu              126519     10.00    159.31      0.03     12649.46         794.05
+stress-ng: info:  [628462] skipped: 0
+stress-ng: info:  [628462] passed: 16: cpu (16)
+stress-ng: info:  [628462] failed: 0
+stress-ng: info:  [628462] metrics untrustworthy: 0
+stress-ng: info:  [628462] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628481] setting to a 10 secs run per stressor
+stress-ng: info:  [628481] dispatching hogs: 16 cpu
+stress-ng: metrc: [628481] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628481]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628481] cpu              126387     10.00    159.31      0.03     12635.80         793.21
+stress-ng: info:  [628481] skipped: 0
+stress-ng: info:  [628481] passed: 16: cpu (16)
+stress-ng: info:  [628481] failed: 0
+stress-ng: info:  [628481] metrics untrustworthy: 0
+stress-ng: info:  [628481] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628501] setting to a 10 secs run per stressor
+stress-ng: info:  [628501] dispatching hogs: 16 cpu
+stress-ng: metrc: [628501] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628501]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628501] cpu              126391     10.00    159.30      0.03     12637.03         793.24
+stress-ng: info:  [628501] skipped: 0
+stress-ng: info:  [628501] passed: 16: cpu (16)
+stress-ng: info:  [628501] failed: 0
+stress-ng: info:  [628501] metrics untrustworthy: 0
+stress-ng: info:  [628501] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628518] setting to a 10 secs run per stressor
+stress-ng: info:  [628518] dispatching hogs: 16 cpu
+stress-ng: metrc: [628518] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628518]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628518] cpu              126385     10.00    159.32      0.03     12634.33         793.12
+stress-ng: info:  [628518] skipped: 0
+stress-ng: info:  [628518] passed: 16: cpu (16)
+stress-ng: info:  [628518] failed: 0
+stress-ng: info:  [628518] metrics untrustworthy: 0
+stress-ng: info:  [628518] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628535] setting to a 10 secs run per stressor
+stress-ng: info:  [628535] dispatching hogs: 16 cpu
+stress-ng: metrc: [628535] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628535]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628535] cpu              126437     10.00    159.29      0.04     12640.08         793.56
+stress-ng: info:  [628535] skipped: 0
+stress-ng: info:  [628535] passed: 16: cpu (16)
+stress-ng: info:  [628535] failed: 0
+stress-ng: info:  [628535] metrics untrustworthy: 0
+stress-ng: info:  [628535] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628554] setting to a 10 secs run per stressor
+stress-ng: info:  [628554] dispatching hogs: 16 cpu
+stress-ng: metrc: [628554] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628554]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628554] cpu              126376     10.00    159.32      0.03     12634.02         793.05
+stress-ng: info:  [628554] skipped: 0
+stress-ng: info:  [628554] passed: 16: cpu (16)
+stress-ng: info:  [628554] failed: 0
+stress-ng: info:  [628554] metrics untrustworthy: 0
+stress-ng: info:  [628554] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628571] setting to a 10 secs run per stressor
+stress-ng: info:  [628571] dispatching hogs: 16 cpu
+stress-ng: metrc: [628571] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628571]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628571] cpu              126379     10.00    159.29      0.04     12634.89         793.21
+stress-ng: info:  [628571] skipped: 0
+stress-ng: info:  [628571] passed: 16: cpu (16)
+stress-ng: info:  [628571] failed: 0
+stress-ng: info:  [628571] metrics untrustworthy: 0
+stress-ng: info:  [628571] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628588] setting to a 10 secs run per stressor
+stress-ng: info:  [628588] dispatching hogs: 16 cpu
+stress-ng: metrc: [628588] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628588]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628588] cpu              126419     10.00    159.31      0.02     12638.63         793.41
+stress-ng: info:  [628588] skipped: 0
+stress-ng: info:  [628588] passed: 16: cpu (16)
+stress-ng: info:  [628588] failed: 0
+stress-ng: info:  [628588] metrics untrustworthy: 0
+stress-ng: info:  [628588] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628605] setting to a 10 secs run per stressor
+stress-ng: info:  [628605] dispatching hogs: 16 cpu
+stress-ng: metrc: [628605] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628605]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628605] cpu              126420     10.00    159.33      0.03     12637.94         793.32
+stress-ng: info:  [628605] skipped: 0
+stress-ng: info:  [628605] passed: 16: cpu (16)
+stress-ng: info:  [628605] failed: 0
+stress-ng: info:  [628605] metrics untrustworthy: 0
+stress-ng: info:  [628605] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628629] setting to a 10 secs run per stressor
+stress-ng: info:  [628629] dispatching hogs: 16 cpu
+stress-ng: metrc: [628629] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628629]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628629] cpu              126425     10.00    159.30      0.03     12639.49         793.46
+stress-ng: info:  [628629] skipped: 0
+stress-ng: info:  [628629] passed: 16: cpu (16)
+stress-ng: info:  [628629] failed: 0
+stress-ng: info:  [628629] metrics untrustworthy: 0
+stress-ng: info:  [628629] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628648] setting to a 10 secs run per stressor
+stress-ng: info:  [628648] dispatching hogs: 16 cpu
+stress-ng: metrc: [628648] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628648]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628648] cpu              125683     10.00    157.94      0.03     12562.97         795.60
+stress-ng: info:  [628648] skipped: 0
+stress-ng: info:  [628648] passed: 16: cpu (16)
+stress-ng: info:  [628648] failed: 0
+stress-ng: info:  [628648] metrics untrustworthy: 0
+stress-ng: info:  [628648] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628740] setting to a 10 secs run per stressor
+stress-ng: info:  [628740] dispatching hogs: 16 cpu
+stress-ng: metrc: [628740] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628740]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628740] cpu              125466     10.00    157.66      0.04     12546.47         795.63
+stress-ng: info:  [628740] skipped: 0
+stress-ng: info:  [628740] passed: 16: cpu (16)
+stress-ng: info:  [628740] failed: 0
+stress-ng: info:  [628740] metrics untrustworthy: 0
+stress-ng: info:  [628740] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628840] setting to a 10 secs run per stressor
+stress-ng: info:  [628840] dispatching hogs: 16 cpu
+stress-ng: metrc: [628840] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628840]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628840] cpu              126562     10.00    159.19      0.02     12653.88         794.91
+stress-ng: info:  [628840] skipped: 0
+stress-ng: info:  [628840] passed: 16: cpu (16)
+stress-ng: info:  [628840] failed: 0
+stress-ng: info:  [628840] metrics untrustworthy: 0
+stress-ng: info:  [628840] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628859] setting to a 10 secs run per stressor
+stress-ng: info:  [628859] dispatching hogs: 16 cpu
+stress-ng: metrc: [628859] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628859]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628859] cpu              126804     10.00    159.30      0.02     12677.78         795.91
+stress-ng: info:  [628859] skipped: 0
+stress-ng: info:  [628859] passed: 16: cpu (16)
+stress-ng: info:  [628859] failed: 0
+stress-ng: info:  [628859] metrics untrustworthy: 0
+stress-ng: info:  [628859] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 10s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628876] setting to a 10 secs run per stressor
+stress-ng: info:  [628876] dispatching hogs: 16 cpu
+stress-ng: metrc: [628876] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628876]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628876] cpu              126543     10.00    159.33      0.04     12650.40         794.06
+stress-ng: info:  [628876] skipped: 0
+stress-ng: info:  [628876] passed: 16: cpu (16)
+stress-ng: info:  [628876] failed: 0
+stress-ng: info:  [628876] metrics untrustworthy: 0
+stress-ng: info:  [628876] successful run completed in 10.01 secs
+
+
+$ /usr/bin/stress-ng --cpu 16 --cpu-method matrixprod --timeout 9s --metrics-brief --yaml /tmp/hwbench-ec2ibi7h/stress-ng.yaml
+# exit=0 timed_out=False
+stress-ng: info:  [628893] setting to a 9 secs run per stressor
+stress-ng: info:  [628893] dispatching hogs: 16 cpu
+stress-ng: metrc: [628893] stressor       bogo ops real time  usr time  sys time   bogo ops/s     bogo ops/s
+stress-ng: metrc: [628893]                           (secs)    (secs)    (secs)   (real time) (usr+sys time)
+stress-ng: metrc: [628893] cpu              113790      9.00    143.39      0.03     12640.45         793.44
+stress-ng: info:  [628893] skipped: 0
+stress-ng: info:  [628893] passed: 16: cpu (16)
+stress-ng: info:  [628893] failed: 0
+stress-ng: info:  [628893] metrics untrustworthy: 0
+stress-ng: info:  [628893] successful run completed in 9.01 secs
+
+

@@ -130,6 +130,29 @@ def analyse_cpu(phases, samples, th, specs) -> list[dict]:
 
 # ---------------------------------------------------------------- GPU
 
+HARD_KEYS = ("thermal", "thm", "hot", "prochot", "brake", "hw slowdown", "vr_", "fit")
+POWER_KEYS = ("ppt", "tdc", "edc", "power", "pwr", "current")
+
+
+def classify_reasons(reasons: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """Split vendor throttle reasons into (thermal/hardware, power/current, other).
+
+    *_CPU / *_SOC reasons come from an APU's shared SMU (the CPU, not the graphics card) and are
+    dropped - monitor_findings already keeps only the benchmarked GPU's own reasons."""
+    hard, power, other = [], [], []
+    for r in reasons:
+        lr = r.lower()
+        if lr.endswith(("_cpu", "_soc")):
+            continue
+        if any(k in lr for k in HARD_KEYS):
+            hard.append(r)
+        elif any(k in lr for k in POWER_KEYS):
+            power.append(r)
+        else:
+            other.append(r)
+    return hard, power, other
+
+
 def analyse_gpu(phases, samples, th) -> list[dict]:
     out = []
     tcol = "gpu0_junction" if any(r.get("gpu0_junction") is not None for r in samples) else "gpu0_edge"
@@ -166,16 +189,50 @@ def analyse_gpu(phases, samples, th) -> list[dict]:
                           f"x{int(max(w))} under load vs x{int(maxw)} supported. Check the card is fully seated "
                           "and which slot it is in.", ph["name"]))
 
-        # vendor-reported reasons
+        # vendor-reported reasons (only those reported for the benchmarked GPU)
         vm = ph.get("extra", {}).get("vendor_monitor") or {}
-        hard = [r for r in vm.get("reasons", []) if any(k in r.lower() for k in ("thermal", "thm", "hw", "brake", "prochot", "tdc", "ppt", "edc", "fit", "vr_"))]
+        hard, power, other = classify_reasons(vm.get("reasons", []))
+        counts, n = vm.get("counts") or {}, vm.get("samples") or 0
+
+        def share(rs):
+            if not n or not counts:
+                return ", ".join(rs)
+            return ", ".join(f"{r} {100 * counts.get(r, 0) / n:.0f}% of samples" for r in rs)
         if hard:
-            found = True
-            out.append(_f("GPU", "throttling", "GPU reported throttle reasons",
-                          f"{vm.get('source')}: {', '.join(vm['reasons'])}", ph["name"]))
-        elif vm.get("reasons"):
-            out.append(_f("GPU", "info", "GPU reported limit reasons",
-                          f"{vm.get('source')}: {', '.join(vm['reasons'])}", ph["name"]))
+            # A thermal flag is "throttling" when it is frequent, costs real clock speed, or the chip
+            # is near its critical temperature. Brief flags far from the limit with ~no clock cost
+            # (e.g. the SMU's soft hotspot target on short compute bursts) are a warning, not a fault.
+            frac = max(counts.get(r, 0) for r in hard) / n if n and counts else 1.0
+            tc = vm.get("thermal_clock") or {}
+            cost = (1 - tc["flagged_mhz"] / tc["clear_mhz"]) if tc.get("clear_mhz") else None
+            pk = (vm.get("peaks") or {}).get("junction_c") or (max(temps) if temps else None)
+            jcrit = th.get("gpu0_junction_crit") or crit
+            near = bool(pk and jcrit and pk >= jcrit - 5)
+            severe = frac >= 0.2 or near or cost is None or cost > 0.05
+            ev = f"{vm.get('source')} during {ph['title']}: {share(hard)}"
+            if pk:
+                ev += f"; peak junction {pk:.0f} °C" + (f" (critical {jcrit:.0f} °C)" if jcrit else "")
+            if cost is not None:
+                ev += (f"; clock while flagged {tc['flagged_mhz']:.0f} MHz vs {tc['clear_mhz']:.0f} MHz "
+                       f"unflagged at similar load ({-100 * cost:+.1f}%)")
+            if severe:
+                found = True
+                out.append(_f("GPU", "throttling", "GPU reported thermal / hardware throttling", ev + ".",
+                              ph["name"]))
+            else:
+                out.append(_f("GPU", "warning", "GPU briefly hit its hotspot temperature target",
+                              ev + ". The firmware trimmed clocks slightly to hold the hotspot down. "
+                              "This is far from the critical limit and costs little performance; if it "
+                              "shows up in the sustained-load phase too, check case airflow / fan curve.",
+                              ph["name"]))
+        if power:
+            out.append(_f("GPU", "info", "GPU reported power / current limiting",
+                          f"{vm.get('source')} during {ph['title']}: {share(power)}. PPT/TDC/EDC/power-cap "
+                          "flags mean the card is using its full power budget - normal under heavy load, "
+                          "not overheating.", ph["name"]))
+        if other:
+            out.append(_f("GPU", "info", "GPU reported other limit reasons",
+                          f"{vm.get('source')}: {share(other)}.", ph["name"]))
 
         if ph["name"] != "gpu_sustained" or len(busy) < 8:
             continue
@@ -216,7 +273,7 @@ def analyse_disk(phases, samples, th) -> list[dict]:
     found = False
     peaks = {}
     for ph in phases:
-        if not ph["name"].startswith("disk_"):
+        if ph.get("component") != "disk" or ph.get("status") == "skipped":
             continue
         rows = _rows(samples, ph)
         disks = (ph.get("extra", {}).get("target") or {}).get("disks") or []
@@ -236,7 +293,7 @@ def analyse_disk(phases, samples, th) -> list[dict]:
                 out.append(_f("Storage", "warning", f"{d} ran close to its thermal limit",
                               f"peak {max(temps):.0f} °C vs {tmax:.0f} °C threshold. A heatsink/airflow would help.",
                               ph["name"]))
-            if ph["name"] == "disk_seqwrite":
+            if (ph.get("extra") or {}).get("job") == "seqwrite" or ph["name"] == "disk_seqwrite":
                 active = [r for r in rows if (r.get(f"disk_{d}_wmbs") or 0) > 20]
                 fresh, soaked = _split(active, fresh_secs=8)
                 fw, sw = _vals(fresh, f"disk_{d}_wmbs"), _vals(soaked, f"disk_{d}_wmbs")
@@ -252,6 +309,25 @@ def analyse_disk(phases, samples, th) -> list[dict]:
                                        "Temperature was fine, so this is most likely the SLC write cache "
                                        "filling up (normal for TLC/QLC drives), not throttling."),
                                       ph["name"]))
+    # what sits between fio and the drive: encryption / CoW / compression cost speed (mostly writes)
+    stacks = {}
+    for ph in phases:
+        t = (ph.get("extra") or {}).get("target") or {}
+        st = t.get("stack") or {}
+        for d in t.get("disks") or []:
+            if st and d not in stacks:
+                stacks[d] = st
+    heavy = {d: st for d, st in stacks.items()
+             if st.get("encrypted") or st.get("compress") or st.get("fs") in ("btrfs", "zfs", "bcachefs")}
+    if heavy:
+        plain = [d for d in stacks if d not in heavy]
+        for d, st in heavy.items():
+            out.append(_f("Storage", "info", f"{d} was tested through {' + '.join(st.get('layers') or [])}",
+                          "These numbers include the encryption / copy-on-write / checksum / compression "
+                          "work, which mostly lowers write speed and random-write IOPS. They show what you "
+                          "really get from this mount, not the drive's raw spec." +
+                          (f" {', '.join(plain)} was tested on plain {stacks[plain[0]].get('fs')}, so don't "
+                           "compare the drives head to head." if plain else "")))
     if peaks and not found:
         out.append(_f("Storage", "ok", "No storage throttling detected",
                       ", ".join(f"{d} peak {t:.0f} °C" for d, t in peaks.items()) + "."))
@@ -270,6 +346,11 @@ def analyse_general(phases, samples) -> list[dict]:
                           f"up to {max(sw):.0f} pages/s swapped out; results for this phase may be lower than normal.",
                           ph["name"]))
     idle = next((p for p in phases if p["name"] == "idle"), None)
+    return out + _idle_check(idle, samples)
+
+
+def _idle_check(idle, samples) -> list[dict]:
+    out = []
     if idle:
         rows = _rows(samples, idle)
         load = _vals(rows, "cpu_load")
@@ -280,8 +361,20 @@ def analyse_general(phases, samples) -> list[dict]:
     return out
 
 
+def analyse_config(specs: dict) -> list[dict]:
+    """Settings that cost performance but aren't throttling (e.g. RAM below its rated speed)."""
+    out = []
+    m = specs.get("memory", {})
+    if m.get("rated_mts") and m.get("configured_mts") and m["rated_mts"] > m["configured_mts"] * 1.02:
+        out.append(_f("Memory", "warning", "RAM is running below its rated speed",
+                      f"configured {m['configured_mts']:.0f} MT/s vs {m['rated_mts']:.0f} MT/s rated"
+                      f"{' (from the ' + m['rated_source'] + ')' if m.get('rated_source') else ''}. Enable "
+                      "EXPO / XMP in the BIOS to run it at the rated speed."))
+    return out
+
+
 def analyse(phases: list[dict], samples: list[dict], th: dict, specs: dict) -> tuple[list[dict], str]:
-    findings = []
+    findings = analyse_config(specs)
     comps = {p["component"] for p in phases}
     if "cpu" in comps:
         findings += analyse_cpu(phases, samples, th, specs)
@@ -290,6 +383,15 @@ def analyse(phases: list[dict], samples: list[dict], th: dict, specs: dict) -> t
     if "disk" in comps:
         findings += analyse_disk(phases, samples, th)
     findings += analyse_general(phases, samples)
+
+    # the same finding from two phases (e.g. graphics + sustained) is shown once
+    seen, unique = set(), []
+    for f in findings:
+        k = (f["component"], f["severity"], f["title"], f["detail"])
+        if k not in seen:
+            seen.add(k)
+            unique.append(f)
+    findings = unique
 
     order = {"throttling": 0, "warning": 1, "info": 2, "ok": 3}
     findings.sort(key=lambda f: order.get(f["severity"], 9))

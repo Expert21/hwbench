@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import shutil
 from dataclasses import dataclass, field
 from typing import Callable
@@ -38,6 +39,8 @@ class Tool:
     url: str | None = None
     needs_root: bool = False
     hardware: Callable[[Hardware], tuple[bool, str]] | None = None
+    probe_files: list[str] = field(default_factory=list)   # libraries/ICDs: present if any file exists
+    resolve: Callable[[str], str | None] | None = None      # wrapper script -> real binary
 
     # filled in by detection
     status: str = MISSING
@@ -68,6 +71,39 @@ def _nvme(hw: Hardware) -> tuple[bool, str]:
     return (bool(hw.nvme), "no NVMe drives detected")
 
 
+def _opencl_target(hw: Hardware) -> tuple[bool, str]:
+    return (any(g.vendor in ("AMD", "Intel") for g in hw.gpus), "no AMD/Intel GPU (rusticl not needed)")
+
+
+def _resolve_gravitymark(path: str) -> str | None:
+    """The AUR `gravitymark` command is a wrapper that starts Browser.x64 - a web dashboard on
+    localhost - and ignores CLI flags. Find the real GravityMark.x64 so runs are unattended."""
+    if os.path.basename(path) == "GravityMark.x64":
+        return path
+    seen, todo = set(), [os.path.realpath(path)]
+    while todo:
+        p = todo.pop()
+        if p in seen or len(seen) > 6:
+            continue
+        seen.add(p)
+        d = os.path.dirname(p)
+        for cand in (os.path.join(d, "bin", "GravityMark.x64"), os.path.join(d, "GravityMark.x64")):
+            if os.access(cand, os.X_OK):
+                return cand
+        try:
+            with open(p, "rb") as f:
+                head = f.read(4096)
+        except OSError:
+            continue
+        if head.startswith(b"#!"):
+            todo += [m.decode() for m in re.findall(rb"(/[\w./-]+)", head[2:])
+                     if os.path.isfile(m.decode())]
+    for cand in glob.glob("/opt/*/bin/GravityMark.x64") + glob.glob("/opt/*/GravityMark.x64"):
+        if os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
 def build_registry() -> list[Tool]:
     return [
         # ---------------------------------------------------------- required
@@ -92,11 +128,15 @@ def build_registry() -> list[Tool]:
              OPTIONAL, "gpu", "OpenGL GPU score"),
         Tool("clinfo", ["clinfo"], "clinfo", OPTIONAL, "gpu", "detects an OpenCL runtime for clpeak"),
         Tool("clpeak", ["clpeak"], "clpeak", OPTIONAL, "gpu", "GPU compute GFLOPS / bandwidth"),
+        Tool("opencl-mesa", [], "opencl-mesa", OPTIONAL, "gpu",
+             "OpenCL runtime (Mesa rusticl) so clpeak can run on AMD / Intel GPUs",
+             probe_files=["/etc/OpenCL/vendors/rusticl.icd", "/usr/lib/libRusticlOpenCL.so",
+                          "/usr/lib/libRusticlOpenCL.so.1"], hardware=_opencl_target),
         Tool("furmark", ["furmark", "FurMark"], None, OPTIONAL, "gpu",
              "FurMark 2 GPU stress (best sustained heat load)", source=AUR,
              aur_candidates=["furmark", "furmark2", "furmark-bin"], url="https://geeks3d.com/furmark/"),
-        Tool("gravitymark", ["GravityMark", "gravitymark", "GravityMark.x64"], None, OPTIONAL, "gpu",
-             "cross-platform GPU score", source=AUR,
+        Tool("gravitymark", ["GravityMark.x64", "GravityMark", "gravitymark"], None, OPTIONAL, "gpu",
+             "cross-platform GPU score", source=AUR, resolve=_resolve_gravitymark,
              aur_candidates=["gravitymark", "gravitymark-bin"], url="https://gravitymark.tellusim.com/"),
         Tool("iperf3", ["iperf3"], "iperf3", OPTIONAL, "net", "network throughput (needs --iperf HOST)"),
         Tool("turbostat", ["turbostat"], "turbostat", OPTIONAL, "cpu",
@@ -123,7 +163,15 @@ def build_registry() -> list[Tool]:
 def _find_binary(tool: Tool, overrides: dict[str, str]) -> str | None:
     ov = overrides.get(tool.key)
     if ov:
-        return ov if os.path.isfile(ov) and os.access(ov, os.X_OK) else None
+        ok = os.path.isfile(ov) and os.access(ov, os.X_OK)
+        return (tool.resolve(ov) if tool.resolve else ov) if ok else None
+    if tool.probe_files:
+        return next((f for f in tool.probe_files if os.path.exists(f)), None)
+    p = _search(tool)
+    return tool.resolve(p) if (p and tool.resolve) else p
+
+
+def _search(tool: Tool) -> str | None:
     for b in tool.binaries:
         p = shutil.which(b)
         if p:

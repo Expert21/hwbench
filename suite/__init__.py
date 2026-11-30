@@ -1,3 +1,3 @@
 """sysbench-suite: hardware inventory, benchmarks, thermal logging and throttle detection."""
 
-VERSION = "1.0.0"
+VERSION = "0.3.0"

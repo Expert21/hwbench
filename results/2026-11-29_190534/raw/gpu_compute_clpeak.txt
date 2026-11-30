@@ -1,0 +1,603 @@
+$ /usr/bin/clpeak --global-bandwidth --compute-sp --compute-hp --compute-dp
+# exit=255 timed_out=False
+
+ clpeak [OPTIONS]
+
+ Selection flags come in pairs: --<x> runs only what is named (an allow-list;
+ several combine) and --no-<x> subtracts.  Backends say where, categories and
+ tests say what, and a test flag applies to every backend that runs.
+
+ GLOBAL OPTIONS:
+  -h, --help                     display help message
+  -v, --version                  display version
+  -i, --iters num                force a fixed iter count (overrides --max-time calibration)
+  -w, --warmup num               number of warm-up kernel runs before timing (default: 2)
+  --max-time ms                  per-test time budget for the timed phase, every backend
+                                 except CPU (default: 500 ms).  Iters are picked to fit it,
+                                 so set it lower if you hit a GPU watchdog
+  --max-time-cpu ms              per-test time budget for the CPU backend (default: 2000 ms)
+  --verbose                      print backend debug logs (kernel build logs, API errors);
+                                 with -o, record them in the file's log, with the device
+                                 inventory, so the file alone can be debugged
+  --describe                     explain what each test and each reading measures
+  --list-devices                 list available devices for every backend and exit
+  -o, --output file              save results to a JSON file
+  --compare file                 compare results against a saved run
+  --onnx-lib path                the ONNX Runtime library to load; decides which
+                                 providers exist before anything below adds more
+                                 (default: the platform's conventional names)
+  --onnx-ep NAME=path            add one more provider the loaded runtime does not
+                                 include -- most vendor NPUs ship this way now, e.g.
+                                 QNNExecutionProvider=<dir>/onnxruntime_providers_qnn.dll
+                                 (ONNX Runtime 1.22+; repeatable)
+  --litert-lib path              LiteRT shared library (libLiteRt) to load
+                                 (default: the platform's conventional names)
+  --litert-npu-dir dir           where LiteRT's NPU dispatch / compiler-plugin
+                                 libraries and the vendor runtime are (default: beside
+                                 the LiteRT library)
+
+ BACKENDS (--<backend> / --no-<backend>; default: every one in this build):
+  --cuda                         CUDA  (not in this build)
+  --rocm                         ROCm/HIP  (not in this build)
+  --metal                        Metal  (not in this build)
+  --oneapi                       oneAPI/SYCL  (not in this build)
+  --vulkan                       Vulkan
+  --opencl                       OpenCL
+  --cpu                          native CPU
+  --coreml                       Core ML (Apple Neural Engine / GPU / CPU)  (not in this build)
+  --litert                       LiteRT (NPU / GPU / CPU accelerators; Android's native AI runtime)
+  --onnx                         ONNX Runtime (NPU / GPU / CPU via execution providers)
+
+ DEVICES (default: every device of every backend that runs):
+  --devices list                 run only these devices: comma-separated backend:index
+                                 items, exactly as --list-devices prints them
+                                 (e.g. --devices cuda:0,vulkan:1)
+
+ CATEGORIES (--<category> / --no-<category>; default: all):
+  --compute                      arithmetic, matrix engines and library GEMM (flops / ops)
+  --crypto                       crypto/hash silicon (bps)
+  --string                       string/text processing (bps)
+  --bandwidth                    memory and transfer bandwidth (bps)
+  --latency                      launch, memory and micro-architectural latency (s)
+  --ai                           AI composites: the transformer block (flops, bps, s)
+
+ TESTS (--<test> / --no-<test>; default: every test a backend supports):
+  compute
+   --single-precision-compute    fp32
+   --half-precision-compute      fp16
+   --double-precision-compute    fp64
+   --mixed-precision-compute     fp16 inputs, fp32 accumulate
+   --bfloat16-compute            bf16
+   --integer-compute             int32
+   --integer-compute-fast        24-bit integer (mad24)
+   --integer-compute-char        8-bit integer vectors
+   --integer-compute-short       16-bit integer vectors
+   --int8-dot-product-compute    int8 dot product (DP4a / VNNI / SDOT / dot())
+   --int16-dot-product-compute   int16 dot product (x86 VNNI)
+   --fp8-dot-product-compute     fp8 dot product (ARM FP8)
+   --divide-sqrt-compute         fp divide and sqrt throughput
+   --integer-divide-compute      64-bit integer divide throughput
+   --matrix-compute              matrix engine via intrinsics: tensor cores, MFMA/WMMA,
+                                 coopmat, simdgroup_matrix, joint_matrix, AMX/SME
+   --gemm                        the vendor library's tuned matmul: cuBLASLt, hipBLASLt,
+                                 oneMKL, MPS, Accelerate, ONNX MatMul, Core ML
+   --attention                   scaled-dot-product attention through the vendor library
+   --convolution                 2-D convolution peak through a graph runtime
+   --numeric-error               accuracy cost of each dtype vs an fp32 reference (ppm)
+   --smt-scaling                 fp32 FMA at one thread per core vs every SMT thread
+  crypto
+   --aes                         AES-128 (AES-NI / VAES / ARM AES)
+   --sha256                      SHA-256 (SHA-NI / ARM SHA2)
+   --sha512                      SHA-512 (ARM SHA512)
+   --crc32c                      CRC32-C
+  string
+   --string-scan                 memchr-style SIMD byte scan
+   --utf8-validate               UTF-8 validation (PSHUFB / TBL)
+  bandwidth
+   --global-memory-bandwidth     device memory
+   --local-memory-bandwidth      work-group local / shared memory
+   --image-memory-bandwidth      image / texture memory
+   --transfer-bandwidth          host <-> device, each direction
+   --tensor-bandwidth            resident-tensor read through a graph runtime
+   --activation                  softmax / layer-norm / SiLU throughput through a graph
+                                 runtime
+   --cache-bandwidth             per cache level and DRAM
+   --texture-sample              bilinear texel rate
+  latency
+   --kernel-launch-latency       the fixed cost of one submission: a kernel launch, a
+                                 session run, a prediction
+   --memory-latency              pointer chase per memory level, MLP and TLB
+   --atomics                     atomic fetch-add, uncontended and contended
+   --branch-penalty              branch mispredict cost
+   --store-forward               store-to-load forwarding round trip
+  ai
+   --transformer-block           one decoder block: prefill, decode and latency at each
+                                 precision
+
+
+# --- stderr ---
+clpeak: unknown option '--global-bandwidth'
+
+
+$ /usr/bin/clpeak
+# exit=0 timed_out=False
+Backend: Vulkan
+  Device 0: AMD Radeon RX 7800 XT (RADV NAVI32)
+    Driver version   : 26.2.5
+    API version      : 1.4.354
+    VRAM             : 16368 MB
+    Compute units    : 60
+
+    Single-precision compute
+      float    : 34.4 TFLOPS
+      float2   : 38.8 TFLOPS
+      float4   : 32.4 TFLOPS
+
+    Half-precision compute fp16xfp16+fp16
+      half     : 37.4 TFLOPS
+      half2    : 38.5 TFLOPS
+      half4    : 38.7 TFLOPS
+
+    Double-precision compute
+      double   : 620 GFLOPS
+      double2  : 636 GFLOPS
+      double4  : 634 GFLOPS
+
+    Mixed-precision compute fp16xfp16+fp32
+      mp       : 38.4 TFLOPS
+      mp2      : 39.1 TFLOPS
+      mp4      : 32.3 TFLOPS
+
+    Integer compute int32
+      int      : 3.98 TOPS
+      int2     : 4.06 TOPS
+      int4     : 4.08 TOPS
+
+    INT8 dot-product compute
+      int8_dp  : 69.8 TOPS
+      int8_dp2 : 69.6 TOPS
+      int8_dp4 : 69.6 TOPS
+
+    Cooperative matrix
+      fp16     : 72.9 TFLOPS
+      fp16 f16acc : 70.4 TFLOPS
+      int8        : 72.8 TOPS
+
+    Global memory bandwidth
+      float    : 550 GB/s
+      float2   : 558 GB/s
+      float4   : 554 GB/s
+
+    Local memory bandwidth
+      float    : 13.1 TB/s
+      float2   : 16.3 TB/s
+      float4   : 12.9 TB/s
+
+    Image memory bandwidth
+      float4   : 579 GB/s
+
+    Transfer bandwidth
+      h2d      : 28.1 GB/s
+      d2h      : 27.2 GB/s
+
+    Kernel launch latency
+      dispatch : 1.47 ms
+      roundtrip : 20.1 us
+
+  Device 1: AMD Ryzen 7 9700X 8-Core Processor (RADV RAPHAEL_MENDOCINO)
+    Driver version   : 26.2.5
+    API version      : 1.4.354
+    VRAM             : 10667 MB
+    Compute units    : 2
+
+    Single-precision compute
+      float    : 567 GFLOPS
+      float2   : 566 GFLOPS
+      float4   : 565 GFLOPS
+
+    Half-precision compute fp16xfp16+fp16
+      half     : 895 GFLOPS
+      half2    : 1.13 TFLOPS
+      half4    : 1.12 TFLOPS
+
+    Double-precision compute
+      double   : 35.3 GFLOPS
+      double2  : 35.0 GFLOPS
+      double4  : 34.4 GFLOPS
+
+    Mixed-precision compute fp16xfp16+fp32
+      mp       : 566 GFLOPS
+      mp2      : 565 GFLOPS
+      mp4      : 565 GFLOPS
+
+    Integer compute int32
+      int      : 114 GOPS
+      int2     : 109 GOPS
+      int4     : 114 GOPS
+
+    INT8 dot-product compute
+      int8_dp  : 2.26 TOPS
+      int8_dp2 : 2.25 TOPS
+      int8_dp4 : 2.24 TOPS
+
+    Global memory bandwidth
+      float    : 57.9 GB/s
+      float2   : 59.9 GB/s
+      float4   : 60.6 GB/s
+
+    Local memory bandwidth
+      float    : 374 GB/s
+      float2   : 442 GB/s
+      float4   : 349 GB/s
+
+    Image memory bandwidth
+      float4   : 58.7 GB/s
+
+    Transfer bandwidth
+      h2d      : 33.3 GB/s
+      d2h      : 33.2 GB/s
+
+    Kernel launch latency
+      dispatch : 6.47 us
+      roundtrip : 23.1 us
+
+Backend: OpenCL
+  Platform 0: rusticl
+    Device 0: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)
+      Driver version   : 26.2.5-arch1.1
+      Compute units    : 60
+      Clock frequency  : 2124 MHz
+
+      Single-precision compute
+        float    : 32.6 TFLOPS
+        float2   : 36.7 TFLOPS
+        float4   : 30.9 TFLOPS
+        float8   : 36.2 TFLOPS
+        float16  : 32.7 TFLOPS
+
+      Half-precision compute
+        half     : 23.0 TFLOPS
+        half2    : 36.6 TFLOPS
+        half4    : 37.0 TFLOPS
+        half8    : 37.1 TFLOPS
+        half16   : 35.6 TFLOPS
+
+      Mixed-precision compute fp16xfp16+fp32
+        mp       : 35.9 TFLOPS
+        mp2      : 26.5 TFLOPS
+        mp4      : 21.1 TFLOPS
+        mp8      : 29.2 TFLOPS
+        mp16     : 27.3 TFLOPS
+
+      Integer compute
+        int      : 3.97 TOPS
+        int2     : 4.03 TOPS
+        int4     : 4.02 TOPS
+        int8     : 4.02 TOPS
+        int16    : 3.98 TOPS
+
+      Integer compute Fast 24bit
+        int      : 17.4 TOPS
+        int2     : 17.3 TOPS
+        int4     : 17.4 TOPS
+        int8     : 17.0 TOPS
+        int16    : 16.8 TOPS
+
+      Integer char (8bit) compute
+        char     : 19.3 TOPS
+        char2    : 23.3 TOPS
+        char4    : 27.8 TOPS
+        char8    : 29.5 TOPS
+        char16   : 29.6 TOPS
+
+      Integer short (16bit) compute
+        short    : 19.3 TOPS
+        short2   : 31.1 TOPS
+        short4   : 31.6 TOPS
+        short8   : 31.7 TOPS
+        short16  : 30.5 TOPS
+
+      INT8 dot-product compute
+        int8_dp  : 67.5 TOPS
+        int8_dp2 : 67.5 TOPS
+        int8_dp4 : 67.5 TOPS
+        int8_dp8 : 63.1 TOPS
+        int8_dp16 : 61.9 TOPS
+
+      Global memory bandwidth
+        float    : 521 GB/s
+        float2   : 540 GB/s
+        float4   : 546 GB/s
+        float8   : 559 GB/s
+        float16  : 559 GB/s
+
+      Image memory bandwidth
+        float4   : 452 GB/s
+
+      Transfer bandwidth
+        h2d_pinned : 20.8 GB/s
+        d2h_pinned : 12.2 GB/s
+
+      Kernel launch latency
+        dispatch : 1.49 ms
+        roundtrip : 62.6 us
+
+  Platform 0: rusticl
+    Device 1: AMD Ryzen 7 9700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.2.15-4-omarchy)
+      Driver version   : 26.2.5-arch1.1
+      Compute units    : 2
+      Clock frequency  : 2200 MHz
+
+      Single-precision compute
+        float    : 562 GFLOPS
+        float2   : 562 GFLOPS
+        float4   : 560 GFLOPS
+        float8   : 558 GFLOPS
+        float16  : 554 GFLOPS
+
+      Half-precision compute
+        half     : 743 GFLOPS
+        half2    : 1.11 TFLOPS
+        half4    : 743 GFLOPS
+        half8    : 885 GFLOPS
+        half16   : 969 GFLOPS
+
+      Mixed-precision compute fp16xfp16+fp32
+        mp       : 562 GFLOPS
+        mp2      : 561 GFLOPS
+        mp4      : 559 GFLOPS
+        mp8      : 558 GFLOPS
+        mp16     : 553 GFLOPS
+
+      Integer compute
+        int      : 113 GOPS
+        int2     : 109 GOPS
+        int4     : 113 GOPS
+        int8     : 114 GOPS
+        int16    : 114 GOPS
+
+      Integer compute Fast 24bit
+        int      : 556 GOPS
+        int2     : 556 GOPS
+        int4     : 555 GOPS
+        int8     : 554 GOPS
+        int16    : 553 GOPS
+
+      Integer char (8bit) compute
+        char     : 556 GOPS
+        char2    : 557 GOPS
+        char4    : 557 GOPS
+        char8    : 555 GOPS
+        char16   : 550 GOPS
+
+      Integer short (16bit) compute
+        short    : 556 GOPS
+        short2   : 1.09 TOPS
+        short4   : 733 GOPS
+        short8   : 866 GOPS
+        short16  : 934 GOPS
+
+      INT8 dot-product compute
+        int8_dp  : 2.22 TOPS
+        int8_dp2 : 2.22 TOPS
+        int8_dp4 : 2.20 TOPS
+        int8_dp8 : 2.17 TOPS
+        int8_dp16 : 2.12 TOPS
+
+      Global memory bandwidth
+        float    : 57.7 GB/s
+        float2   : 60.7 GB/s
+        float4   : 59.8 GB/s
+        float8   : 61.0 GB/s
+        float16  : 60.9 GB/s
+
+      Image memory bandwidth
+        float4   : 18.9 GB/s
+
+      Transfer bandwidth
+        h2d_pinned : 21.3 GB/s
+        d2h_pinned : 12.8 GB/s
+
+      Kernel launch latency
+        dispatch : 18.2 us
+        roundtrip : 39.6 us
+
+Backend: CPU
+  Device 0: AMD Ryzen 7 9700X 8-Core Processor
+    Vendor           : AuthenticAMD
+    ISA              : AVX-512
+    Cores            : 16 threads / 8 cores
+    Clock            : 5582 MHz
+    L1d              : 384 KB (48 KB x 8)
+    L2               : 8 MB (1 MB x 8)
+    L3               : 32 MB
+    RAM              : 30.3 GB
+
+    Single-precision compute [SSE2]
+      float ST : 78.1 GFLOPS
+      float MT : 657 GFLOPS
+
+    Single-precision compute [AVX2+FMA]
+      float ST : 168 GFLOPS
+      float MT : 1.33 TFLOPS
+
+    Single-precision compute [AVX-512]
+      float ST : 335 GFLOPS
+      float MT : 2.60 TFLOPS
+
+    Double-precision compute [SSE2]
+      double ST : 38.9 GFLOPS
+      double MT : 327 GFLOPS
+
+    Double-precision compute [AVX2+FMA]
+      double ST : 80.7 GFLOPS
+      double MT : 665 GFLOPS
+
+    Double-precision compute [AVX-512]
+      double ST : 168 GFLOPS
+      double MT : 1.29 TFLOPS
+
+    BF16 compute bf16xbf16+fp32 [AVX-512 BF16]
+      bf16 ST  : 672 GFLOPS
+      bf16 MT  : 5.27 TFLOPS
+
+    Divide and square-root throughput [SSE2]
+      fdiv fp32 ST : 8.19 GFLOPS
+      fdiv fp32 MT : 68.5 GFLOPS
+      fdiv fp64 ST : 2.65 GFLOPS
+      fdiv fp64 MT : 21.7 GFLOPS
+      fsqrt fp32 ST : 4.70 GFLOPS
+      fsqrt fp32 MT : 38.6 GFLOPS
+      fsqrt fp64 ST : 1.39 GFLOPS
+      fsqrt fp64 MT : 11.5 GFLOPS
+
+    Divide and square-root throughput [AVX2]
+      fdiv fp32 ST : 16.7 GFLOPS
+      fdiv fp32 MT : 136 GFLOPS
+      fdiv fp64 ST : 5.11 GFLOPS
+      fdiv fp64 MT : 43.1 GFLOPS
+      fsqrt fp32 ST : 9.25 GFLOPS
+      fsqrt fp32 MT : 77.1 GFLOPS
+      fsqrt fp64 ST : 2.78 GFLOPS
+      fsqrt fp64 MT : 22.8 GFLOPS
+
+    Divide and square-root throughput [AVX-512]
+      fdiv fp32 ST : 31.9 GFLOPS
+      fdiv fp32 MT : 266 GFLOPS
+      fdiv fp64 ST : 10.2 GFLOPS
+      fdiv fp64 MT : 85.8 GFLOPS
+      fsqrt fp32 ST : 18.7 GFLOPS
+      fsqrt fp32 MT : 152 GFLOPS
+      fsqrt fp64 ST : 5.46 GFLOPS
+      fsqrt fp64 MT : 45.9 GFLOPS
+
+    Integer compute [SSE2]
+      int ST   : 7.09 GOPS
+      int MT   : 105 GOPS
+
+    Integer compute [SSE4.2]
+      int ST   : 70.9 GOPS
+      int MT   : 569 GOPS
+
+    Integer compute [AVX2+FMA]
+      int ST   : 145 GOPS
+      int MT   : 1.10 TOPS
+
+    Integer compute [AVX-512]
+      int ST   : 288 GOPS
+      int MT   : 2.04 TOPS
+
+    Integer dot-product compute [AVX-VNNI]
+      int8_dp ST : 676 GOPS
+      int8_dp MT : 5.40 TOPS
+      int16_dp ST : 335 GOPS
+      int16_dp MT : 2.63 TOPS
+
+    Integer dot-product compute [AVX-512 VNNI]
+      int8_dp ST : 1.35 TOPS
+      int8_dp MT : 10.5 TOPS
+      int16_dp ST : 644 GOPS
+      int16_dp MT : 4.96 TOPS
+
+    Integer divide compute u64
+      u64 ST   : 531 MOPS
+      u64 MT   : 4.56 GOPS
+
+    SMT scaling (fp32 FMA)
+      1T/core  : 2.57 TFLOPS
+      SMT MT   : 2.60 TFLOPS
+      1T/core 1 chain : 335 GFLOPS
+      SMT MT 1 chain  : 665 GFLOPS
+
+    AES-128 encrypt [AES-NI]
+      aes ST   : 14.2 GB/s
+      aes MT   : 122 GB/s
+
+    AES-128 encrypt [VAES-512]
+      aes ST   : 59.9 GB/s
+      aes MT   : 500 GB/s
+
+    SHA-256 hash [SHA-NI]
+      sha256 ST : 3.80 GB/s
+      sha256 MT : 36.1 GB/s
+
+    CRC32-C checksum [SSE4.2]
+      crc32c ST : 110 GB/s
+      crc32c MT : 914 GB/s
+
+    String scan [SSE2]
+      byte_scan ST : 118 GB/s
+      byte_scan MT : 910 GB/s
+
+    String scan [SSE4.2 PCMPISTRI]
+      byte_scan ST : 27.7 GB/s
+      byte_scan MT : 218 GB/s
+
+    String scan [AVX2]
+      byte_scan ST : 314 GB/s
+      byte_scan MT : 2.15 TB/s
+
+    String scan [AVX-512]
+      byte_scan ST : 224 GB/s
+      byte_scan MT : 1.81 TB/s
+
+    UTF-8 validate [SSSE3]
+      utf8 ST  : 15.8 GB/s
+      utf8 MT  : 99.9 GB/s
+
+    UTF-8 validate [AVX2]
+      utf8 ST  : 27.2 GB/s
+      utf8 MT  : 211 GB/s
+
+    UTF-8 validate [AVX-512]
+      utf8 ST  : 64.4 GB/s
+      utf8 MT  : 446 GB/s
+
+    DRAM bandwidth
+      read     : 55.9 GB/s
+      copy     : 34.3 GB/s
+      triad    : 38.4 GB/s
+
+    Cache bandwidth (read)
+      L1 ST    : 658 GB/s
+      L1 MT    : 4.29 TB/s
+      L2 ST    : 288 GB/s
+      L2 MT    : 1.21 TB/s
+      L3 ST    : 162 GB/s
+      L3 MT    : 729 GB/s
+
+    L1 bandwidth (write / copy)
+      write ST : 335 GB/s
+      write MT : 2.63 TB/s
+      copy ST  : 660 GB/s
+      copy MT  : 4.88 TB/s
+
+    Memory latency (pointer-chase)
+      L1       : 0.94 ns
+      L2       : 2.83 ns
+      L3       : 9.69 ns
+      DRAM     : 91.1 ns
+      DRAM linear : 1.07 ns
+      DRAM x8     : 12.8 ns
+      DRAM x32    : 3.81 ns
+      TLB miss    : 7.90 ns
+
+    Atomic fetch-add latency
+      uncontended ST : 3.74 ns
+      contended MT   : 7.52 ns
+
+    Branch mispredict penalty
+      predicted : 0.19 ns
+      random    : 2.49 ns
+      penalty   : 4.61 ns
+
+    Store-to-load forwarding
+      st->ld ST : 0.19 ns
+
+LiteRT: LiteRT library (libLiteRt) not found
+ONNX: onnxruntime library not found
+
+# --- stderr ---
+=== Rusticl warning: Patched Mesa libclc not detected. Upstream libclc may contain known bugs or breaking changes and isn't guaranteed to work reliably. Please visit https://gitlab.freedesktop.org/karolherbst/mesa-libclc for more information. ===
+
+
