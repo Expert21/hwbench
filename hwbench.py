@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """hwbench - log your hardware, benchmark it, record temperatures and flag throttling.
 
-    python3 hwbench.py            # full run (~20-30 min)
-    python3 hwbench.py --quick    # quick run (~8-10 min)
+    python3 hwbench.py            # full run (~45-60 min)
+    python3 hwbench.py --quick    # quick run (~10 min)
     python3 hwbench.py --help
 """
 
@@ -25,6 +25,8 @@ sys.path.insert(0, HERE)
 
 from suite import VERSION, cleanup, crosscheck as CC, hw as HW, installer, plan as PLAN, specs as SPECS, throttle  # noqa: E402
 from suite import tools as T  # noqa: E402
+from suite import consent as CONSENT  # noqa: E402
+from suite.bench import disk as DISK  # noqa: E402
 from suite.bench import cpu, disk, gpu, mem, net, netlocal  # noqa: E402
 from suite.report import html as HTML, md as MD  # noqa: E402
 from suite.report.json_out import atomic_write, write_json, previous_run, compare  # noqa: E402
@@ -41,7 +43,7 @@ def parse_args(argv=None):
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Tool pools: required tools must be present (you'll be offered an install); optional and\n"
                "hardware-specific tools are used when available. Results go to results/<timestamp>/.")
-    p.add_argument("--quick", action="store_true", help="shorter tests (~8-10 min instead of ~20-30)")
+    p.add_argument("--quick", action="store_true", help="shorter tests (~10 min instead of ~45-60)")
     p.add_argument("--only", metavar="LIST", help=f"comma list of components to run ({','.join(COMPONENTS)})")
     p.add_argument("--skip", metavar="LIST", help="comma list of components to skip")
     p.add_argument("--iperf", metavar="HOST",
@@ -51,6 +53,15 @@ def parse_args(argv=None):
                    help="agree in advance to tests that can briefly disrupt connectivity (NIC self-test, "
                         "latency emulation on lo) instead of being asked")
     p.add_argument("--no-disruptive", action="store_true", help="never run tests that can disrupt connectivity")
+    p.add_argument("--allow-drive", action="append", default=[], metavar="DEV|MOUNT",
+                   help="agree in advance to test files on this extra drive (e.g. /mnt/games or nvme1n1; a "
+                        "mount path is safer - kernel drive names can change between boots); repeatable")
+    p.add_argument("--no-extra-drives", action="store_true",
+                   help="only ever write to the drive holding --disk-path")
+    p.add_argument("--slc-test", action="store_true",
+                   help="agree in advance to the SLC cache exhaustion test on every tested drive (writes "
+                        "up to min(200 GB, 25%% of free space) per drive)")
+    p.add_argument("--no-slc-test", action="store_true", help="never run the SLC cache exhaustion test")
     p.add_argument("--disk-path", default=None,
                    help="benchmark only the drive holding this directory (default: full runs test every "
                         "drive with a writable mount; quick runs test the drive holding this folder)")
@@ -60,7 +71,11 @@ def parse_args(argv=None):
                    help="use a manually downloaded tool binary, e.g. furmark=/opt/FurMark2/furmark")
     p.add_argument("--results-dir", default=os.path.join(HERE, "results"), help="where run folders are created")
     p.add_argument("--interval", type=float, default=1.0, help="sensor sampling interval in seconds")
-    p.add_argument("--yes", "-y", action="store_true", help="install missing tools without asking")
+    p.add_argument("--yes", "-y", action="store_true",
+                   help="install missing repo (pacman) packages without asking; AUR packages still need "
+                        "--yes-aur or an interactive install")
+    p.add_argument("--yes-aur", action="store_true",
+                   help="with --yes, also install AUR packages without reviewing their PKGBUILDs")
     p.add_argument("--no-install", action="store_true", help="never install; missing required tools = error")
     p.add_argument("--no-sudo", action="store_true", help="don't ask for sudo for root-only extras")
     p.add_argument("--no-open", action="store_true", help="don't open the HTML report at the end")
@@ -82,10 +97,15 @@ def parse_args(argv=None):
     bad = comps - set(COMPONENTS)
     if bad:
         p.error(f"unknown component(s): {', '.join(sorted(bad))}")
-    if a.iperf and "net" not in comps and not a.skip:
+    skipped = {c.strip() for c in (a.skip or "").split(",")}
+    if a.iperf and "net" not in comps and "net" not in skipped:
         comps.add("net")   # --iperf HOST implies the network component
     if a.allow_disruptive and a.no_disruptive:
         p.error("--allow-disruptive and --no-disruptive contradict each other")
+    if a.slc_test and a.no_slc_test:
+        p.error("--slc-test and --no-slc-test contradict each other")
+    if a.allow_drive and a.no_extra_drives:
+        p.error("--allow-drive and --no-extra-drives contradict each other")
     a.components = comps
 
     a.overrides = {}
@@ -131,46 +151,112 @@ DISRUPTIVE = {
 }
 
 
-def setup_consent(args, tools, plan) -> dict:
-    """Ask, once at the start, before any test that can disrupt connectivity. Default: no."""
+def network_offers(tools, np: dict) -> tuple[list, dict]:
+    """(offers, decisions already made because a test can't run here)."""
     from suite.bench.netlocal import nic_supports_test
-    out: dict = {}
-    if "net" not in args.components:
-        return out
-    np = plan.get("net") or {}
+    offers, out = [], {}
     eth = T.avail(tools, "ethtool")
-    offered = {}
+    label = "NIC self-test"
     if eth:
         sup = [i for i in np.get("interfaces", []) if nic_supports_test(eth, i)]
         if sup:
-            offered["nic_selftest"] = DISRUPTIVE["nic_selftest"].format(ifaces=", ".join(sup))
+            offers.append(CONSENT.Offer("nic_selftest", label, "disruptive",
+                                        DISRUPTIVE["nic_selftest"].format(ifaces=", ".join(sup)), needs_root=True))
         else:
-            out["nic_selftest"] = {"granted": False, "why": "not offered: no adapter's driver supports the "
-                                                            "ethtool self-test"}
+            out |= CONSENT.not_offered("nic_selftest", label, "disruptive",
+                                       "no adapter's driver supports the ethtool self-test")
     else:
-        out["nic_selftest"] = {"granted": False, "why": "not offered: ethtool not installed"}
+        out |= CONSENT.not_offered("nic_selftest", label, "disruptive", "ethtool not installed")
+    label = "latency emulation on lo"
     has_netem = run(["modinfo", "-n", "sch_netem"], timeout=5).ok or os.path.exists("/sys/module/sch_netem")
     if T.avail(tools, "iproute2") and T.avail(tools, "iperf3") and has_netem:
         rtts = np.get("netem_rtts") or [20]
-        offered["netem"] = DISRUPTIVE["netem"].format(
-            rtts=" / ".join(map(str, rtts)), secs=len(rtts) * (int(np.get("netem_secs") or 15) + 5))
+        offers.append(CONSENT.Offer("netem", label, "disruptive", DISRUPTIVE["netem"].format(
+            rtts=" / ".join(map(str, rtts)), secs=len(rtts) * (int(np.get("netem_secs") or 15) + 5)), needs_root=True))
     else:
-        out["netem"] = {"granted": False, "why": "not offered: needs iperf3, tc and the sch_netem kernel module"}
-    if not offered:
-        return out
-    if args.no_disruptive:
-        return {**out, **{k: {"granted": False, "why": "declined with --no-disruptive"} for k in offered}}
-    if args.allow_disruptive:
-        return {**out, **{k: {"granted": True, "why": "agreed with --allow-disruptive"} for k in offered}}
-    if not is_tty():
-        return {**out, **{k: {"granted": False, "why": "no terminal to ask for consent (use --allow-disruptive)"}
-                          for k in offered}}
-    print(bold("\nTests that can disrupt connectivity") + dim("  (each is off unless you say yes)"))
-    for k, text in offered.items():
-        yes = ask(text + " Run it?", "yn", "n") == "y"
-        out[k] = {"granted": yes, "why": "you agreed at the start of the run" if yes else
-                  "you declined at the start of the run"}
+        out |= CONSENT.not_offered("netem", label, "disruptive", "needs iperf3, tc and the sch_netem kernel module")
+    return offers, out
+
+
+def _primary_disks(args) -> list[str]:
+    return HW.block_device_for_path(args.disk_path).get("disks") or []
+
+
+def _drive_write_bytes(dp: dict, t: dict) -> int:
+    size = DISK.parse_size(str(dp.get("file_size") or "1G"))
+    try:
+        size = min(size, int(os.statvfs(t["path"]).f_bavail * os.statvfs(t["path"]).f_frsize * 0.8))
+    except OSError:
+        pass
+    return size + DISK.parse_size(str(dp.get("randwrite_io_size") or "0"))
+
+
+def setup_consent(args, tools, pre_plan: dict) -> dict:
+    """Ask, once at the start, before every test that reaches beyond this run's own scratch space:
+    disruptive network tests, test files on drives other than --disk-path, the SLC wear test."""
+    out: dict = {}
+    if "net" in pre_plan:
+        offers, out = network_offers(tools, pre_plan["net"])
+        out |= CONSENT.decide(offers, args)
+    dp = pre_plan.get("disk")
+    if dp:
+        primary = set(_primary_disks(args))
+        tested = []
+        drive_offers = []
+        for t in dp.get("targets", []):
+            if not t.get("path"):
+                continue
+            t["info"] = CONSENT.drive_info((t.get("disks") or ["?"])[0])
+            if primary & set(t.get("disks") or []):
+                tested.append(t)          # the --disk-path drive: the run's own drive, no question
+            else:
+                drive_offers.append((t, CONSENT.drive_offer(t, _drive_write_bytes(dp, t))))
+        out |= CONSENT.decide([o for _, o in drive_offers], args)
+        tested += [t for t, o in drive_offers if out[o.key]["granted"]]
+        if args.quick:
+            for t in tested:
+                d = (t.get("disks") or ["?"])[0]
+                out |= CONSENT.not_offered(CONSENT.slc_key(d), f"SLC cache test on {d}", "high_wear",
+                                           "quick run")
+        else:
+            slc = []
+            for t in tested:
+                try:
+                    st = os.statvfs(t["path"])
+                    free = st.f_bavail * st.f_frsize
+                except OSError:
+                    continue
+                cap = CONSENT.slc_cap(free)
+                t["slc_cap"] = cap
+                slc.append(CONSENT.slc_offer(t, cap))
+            out |= CONSENT.decide(slc, args)
     return out
+
+
+def apply_drive_consent(plan: dict, consent: dict, pre_plan: dict, args) -> None:
+    """Carry the start-up decisions into the final disk plan: drives you declined become skipped
+    targets (with the reason); agreed SLC tests get their write cap."""
+    dp = plan.get("disk")
+    if not dp:
+        return
+    pre = {tuple(t.get("disks") or []): t for t in (pre_plan.get("disk") or {}).get("targets", [])}
+    primary = set(_primary_disks(args))
+    for t in dp.get("targets", []):
+        disk = (t.get("disks") or ["?"])[0]
+        p = pre.get(tuple(t.get("disks") or []), {})
+        t["info"] = p.get("info") or t.get("info")
+        if t.get("path") and not primary & set(t.get("disks") or []):
+            c = consent.get(CONSENT.drive_key(disk))
+            if not c or not c["granted"]:
+                t["skip"] = "writing to this drive needs your OK: " + (c["why"] if c else "not asked")
+                t["path"] = None
+                continue
+        s = consent.get(CONSENT.slc_key(disk))
+        if t.get("path") and s and s["granted"] and p.get("slc_cap"):
+            t["slc_cap"] = p["slc_cap"]
+
+
+SUDO_STOP = threading.Event()
 
 
 def setup_sudo(args, tools, extra: list[str] | None = None) -> bool:
@@ -186,10 +272,10 @@ def setup_sudo(args, tools, extra: list[str] | None = None) -> bool:
         ok = False
     if ok:
         def keepalive():
-            while True:
-                time.sleep(60)
+            while not SUDO_STOP.wait(60):   # refresh sudo's timestamp until the run ends
                 subprocess.call(["sudo", "-n", "-v"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        threading.Thread(target=keepalive, daemon=True).start()
+        SUDO_STOP.clear()
+        threading.Thread(target=keepalive, name="sudo-keepalive", daemon=True).start()
     return ok
 
 
@@ -237,6 +323,11 @@ def finalize_findings(phases, samples, thresholds, specs, checks):
     return findings, verdict
 
 
+def _read(path: str) -> str:
+    with open(path, errors="replace") as f:
+        return f.read()
+
+
 def _load_samples(path: str) -> list[dict]:
     import csv
     rows = []
@@ -280,9 +371,11 @@ def _reparse(data: dict, raw_dir: str) -> None:
 
     for ph in data.get("phases", []):
         ph.setdefault("failed_tools", [])
-        raw = lambda n: os.path.join(raw_dir, f"{n}.txt")  # noqa: E731
+
+        def raw(n: str) -> str:
+            return os.path.join(raw_dir, f"{n}.txt")
         if ph["name"] in ("cpu_single", "cpu_multi") and os.path.exists(raw(f"{ph['name']}_ycruncher")):
-            out = strip_ansi(open(raw(f"{ph['name']}_ycruncher"), errors="replace").read())
+            out = strip_ansi(_read(raw(f"{ph['name']}_ycruncher")))
             secs = _num(r"Total Computation Time:\s*([\d.]+)\s*seconds", out)
             size = re.search(r"bench (\S+)", out)
             if secs:
@@ -301,13 +394,18 @@ def _reparse(data: dict, raw_dir: str) -> None:
                 if threads and threads > cores:
                     add(ph, "SMT uplift", 100 * (x / cores - 1), "%", "sysbench", "info")
         if ph["name"] == "mem":
+            sweep = (ph.get("extra") or {}).get("sysbench_sweep")
+            if sweep:   # rebuild the sweep's rows with the current analysis
+                ph["results"] = [r for r in ph["results"] if r["tool"] != "sysbench"]
+                mem.add_sweep_results(lambda m, v, u, t, better="higher", **kw: add(ph, m, v, u, t, better, **kw),
+                                      sweep)
             for r in ph["results"]:
-                if r["tool"] == "sysbench":
-                    r["confidence"] = "low"
+                if r["tool"] == "sysbench" and not sweep:
+                    r["confidence"] = "low"   # pre-sweep runs: fixed 1 MiB shared block = CPU cache
                 elif r["tool"] == "STREAM-style":
                     r["confidence"] = "high"
         if ph["name"] == "gpu_sustained" and os.path.exists(raw("gpu_sustained_furmark")):
-            f = G.parse_furmark(open(raw("gpu_sustained_furmark"), errors="replace").read(), gname)
+            f = G.parse_furmark(_read(raw("gpu_sustained_furmark")), gname)
             add(ph, "avg FPS", f.get("fps_avg"), "FPS", "furmark")
             add(ph, "min FPS", f.get("fps_min"), "FPS", "furmark")
             add(ph, "max FPS", f.get("fps_max"), "FPS", "furmark")
@@ -326,7 +424,7 @@ def _reparse(data: dict, raw_dir: str) -> None:
         if ph["name"] == "gpu_compute" and os.path.exists(raw("gpu_compute_clpeak")) and not ph["results"]:
             # clpeak 3.x output (older versions of this script couldn't parse it); keep only the
             # benchmarked GPU - an unrestricted fallback run also covered the iGPU and the CPU
-            res = G.clpeak3_parse(open(raw("gpu_compute_clpeak"), errors="replace").read())
+            res = G.clpeak3_parse(_read(raw("gpu_compute_clpeak")))
             key = (gname or "").lower().replace("amd radeon ", "").replace("nvidia geforce ", "")
             res = {d: v for d, v in res.items() if key and key in d.lower()}
             if res:
@@ -345,7 +443,7 @@ def _reparse(data: dict, raw_dir: str) -> None:
 def _raw_result(path: str):
     """Last command recorded in a raw/<name>.txt file -> CmdResult."""
     from suite.util import CmdResult
-    txt = open(path, errors="replace").read()
+    txt = _read(path)
     blocks = txt.split("\n$ ")
     last = blocks[-1].lstrip("$ ")
     m = re.match(r"(.*)\n# exit=(-?\d+) timed_out=(\w+)\n", last)
@@ -423,8 +521,8 @@ def reanalyse(run_dir: str, args) -> int:
     run_dir = os.path.abspath(run_dir)
     path = os.path.join(run_dir, "report.json")
     try:
-        import json
-        data = json.load(open(path))
+        with open(path) as f:
+            data = json.load(f)
     except (OSError, ValueError) as e:
         error(f"cannot read {path}: {e}")
         return 1
@@ -441,7 +539,9 @@ def reanalyse(run_dir: str, args) -> int:
     # settings that decide whether a result can be compared with the previous run (older versions
     # didn't record them; the plan has them)
     gp = plan.get("gpu") or {}
-    res_s = lambda k: "x".join(map(str, gp.get(k) or [])) or "default"  # noqa: E731
+
+    def res_s(k: str) -> str:
+        return "x".join(map(str, gp.get(k) or [])) or "default"
     for ph in phases:
         ex = ph.setdefault("extra", {})
         if "settings" in ex or not plan:
@@ -452,10 +552,11 @@ def reanalyse(run_dir: str, args) -> int:
             ex["settings"] = {"resolution": res_s("resolution"), "secs": gp.get("sustained_secs")}
         elif ph["name"] == "mem" and plan.get("mem"):
             ex["settings"] = {"stream_elements": plan["mem"].get("stream_elements"),
-                              "sysbench_secs": plan["mem"].get("sysbench_secs")}
+                              "sysbench_secs": plan["mem"].get("sysbench_secs")}   # runs before 0.4.1
         elif ph["name"] == "cooldown":
+            # the duration wasn't recorded by this run: leave it unknown rather than guess
             ex["settings"] = {"after": ",".join(sorted(data.get("meta", {}).get("components") or [])),
-                              "secs": 20 if data.get("meta", {}).get("quick") else 60}
+                              "secs": None}
         elif ph.get("component") == "disk" and plan.get("disk") and ex.get("target", {}).get("file_size"):
             dp, st = plan["disk"], ex["target"].get("stack") or {}
             secs = dp.get("seqwrite_secs") if ex.get("job") == "seqwrite" else dp.get("other_secs")
@@ -517,7 +618,7 @@ def main(argv=None) -> int:
 
     # ------------------------------------------------------------ 2. installs (nothing written yet)
     try:
-        installed = installer.resolve(tools, redetect, args.yes, args.no_install)
+        installed = installer.resolve(tools, redetect, args.yes, args.no_install, args.yes_aur)
     except installer.RequiredToolsMissing as e:
         error(str(e))
         error("aborting - nothing was written to disk.")
@@ -529,10 +630,14 @@ def main(argv=None) -> int:
         info("installed: " + ", ".join(installed))
         T.print_table(tools)
 
-    # consent for disruptive tests needs the network plan, which only reads sysfs / ip (no disk writes)
-    pre_plan = {"net": PLAN.net_plan(args, args.quick, tools)} if "net" in args.components else {}
+    # consent needs the network and disk plans; both only read sysfs / ip / mounts (no disk writes)
+    pre_plan = {}
+    if "net" in args.components:
+        pre_plan["net"] = PLAN.net_plan(args, args.quick, tools)
+    if "disk" in args.components:
+        pre_plan["disk"] = PLAN.disk_plan(args, args.quick, PLAN.mem_total())
     consent = setup_consent(args, tools, pre_plan)
-    sudo = setup_sudo(args, tools, [k for k, v in consent.items() if v.get("granted")])
+    sudo = setup_sudo(args, tools, [v["label"] for v in consent.values() if v.get("granted") and v.get("needs_root")])
 
     # ------------------------------------------------------------ 3. run setup (first disk writes)
     started = datetime.now()
@@ -545,8 +650,9 @@ def main(argv=None) -> int:
     info("collecting hardware specs...")
     specs = SPECS.collect(hw, tools, sudo)
     plan = PLAN.build(hw, specs, tools, args)
-    if "net" in plan:
-        plan["net"]["consent"] = {k: ("yes" if v["granted"] else "no") + f" - {v['why']}" for k, v in consent.items()}
+    apply_drive_consent(plan, consent, pre_plan, args)
+    if consent:
+        plan["consent"] = {v["label"]: ("yes" if v["granted"] else "no") + f" - {v['why']}" for v in consent.values()}
     models = {d.get("name"): d.get("model") for d in specs.get("storage", {}).get("disks", [])}
     targets = (plan.get("disk") or {}).get("targets", [])
     for t in targets:
@@ -665,12 +771,15 @@ def main(argv=None) -> int:
         html_path = None
     finally:
         cleanup.cleanup()
+        SUDO_STOP.set()
 
     # ------------------------------------------------------------ 6. summary
     print()
     sev_color = {"throttling": red, "warning": yellow, "ok": green}
     v = state["verdict"] or "no verdict"
-    print(bold("Verdict: ") + (red(v) if v.startswith("Throttling") else yellow(v) if "warning" in v else green(v)))
+    sevs = {f["severity"] for f in state["findings"]}
+    colour = red if "throttling" in sevs else yellow if "warning" in sevs else green
+    print(bold("Verdict: ") + colour(v))
     for f in state["findings"]:
         if f["severity"] in ("throttling", "warning"):
             print(f"  {sev_color[f['severity']](f['severity'].upper()):<20} {f['component']}: {f['title']}")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..util import human_bytes
 from ..plan import summary_rows
+from .. import memsweep as MS
 
 ICON = {"throttling": "✖ THROTTLING", "warning": "⚠ warning", "info": "ℹ info", "ok": "✓ ok"}
 
@@ -188,6 +189,30 @@ def render(data: dict) -> str:
         for i, s in enumerate(steps, 1):
             L.append(f"| {i} | {s['step']} | {STEP_ICON.get(s['status'], s['status'])} | "
                      f"{s['evidence'].replace('|', '/')} |")
+        L.append("")
+
+    sw = next(((p.get("extra") or {}).get("sysbench_sweep") for p in data.get("phases", [])
+               if p["name"] == "mem" and ((p.get("extra") or {}).get("sysbench_sweep") or {}).get("analysis")), None)
+    if sw:
+        an = sw["analysis"]
+        tkeys = sorted(an, key=int)
+        lab = {t: "1 thread" if t == "1" else f"{t} threads" for t in tkeys}
+        L.append("## Memory hierarchy (sysbench block-size sweep)")
+        L.append("")
+        L.append("sysbench re-reads (or re-writes) a buffer of a chosen size; working set = threads x buffer size. "
+                 "While it fits on-chip, sysbench's 8-byte loop is the limit (L1/L2/L3 look the same); the drop "
+                 "is where data no longer fits in the caches; the last rows are RAM speed. GB/s:")
+        L.append("")
+        L.append("| Working set | " + " | ".join(f"{lab[t]} {o}" for t in tkeys for o in ("read", "write")) + " |")
+        L.append("|---|" + "---|" * (2 * len(tkeys)))
+        xs = sorted({p[0] for t in tkeys for o in ("read", "write") for p in (an[t].get(o) or {}).get("points", [])})
+        for x in xs:
+            cells = []
+            for t in tkeys:
+                for o in ("read", "write"):
+                    v = next((p[1] for p in (an[t].get(o) or {}).get("points", []) if p[0] == x), None)
+                    cells.append("" if v is None else f"{v:,.1f}")
+            L.append(f"| {MS.human(x)} | " + " | ".join(cells) + " |")
         L.append("")
 
     checks = data.get("crosschecks") or []

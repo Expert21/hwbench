@@ -104,7 +104,7 @@ def memory_info(tools: list[T.Tool], sudo: bool) -> dict:
                 if d.get("Size", "").startswith("No Module"):
                     continue
                 sticks.append({k: d.get(k) for k in (
-                    "Locator", "Size", "Type", "Speed", "Configured Memory Speed",
+                    "Locator", "Bank Locator", "Size", "Type", "Speed", "Configured Memory Speed",
                     "Manufacturer", "Part Number", "Rank")})
             out["dimms"] = sticks
             out.update(theoretical_bandwidth(sticks))
@@ -120,19 +120,44 @@ def _mts(v: str | None) -> float | None:
     return float(m.group(1)) if m else None
 
 
+_CHAN = [
+    re.compile(r"CHANNEL[\s_-]*([A-Z0-9]+)", re.I),        # "P0 CHANNEL A", "ChannelA-DIMM0", "Channel1"
+    re.compile(r"DIMM[\s_-]*([A-Z])[\s_-]*\d", re.I),      # "DIMMA2", "DIMM_B1", "CPU1_DIMM_C1"
+    re.compile(r"(?:^|[\s_-])([A-Z])\d(?:$|[\s_-])", re.I),  # "A1", "CPU0_B2"
+]
+_SOCKET = re.compile(r"(?:CPU|SOCKET|\bP)[\s_-]*(\d+)", re.I)   # "CPU1_DIMM_A1", "P0 CHANNEL A"
+
+
+def memory_channels(sticks: list[dict]) -> int | None:
+    """Populated memory channels, from the DIMM slot names (Locator / Bank Locator). Two sticks on one
+    channel count once. None if any slot name can't be read - then the caller has to assume."""
+    seen = set()
+    for d in sticks:
+        names = " ".join(x for x in (d.get("Bank Locator"), d.get("Locator")) if x)
+        chan = next((m.group(1).upper() for rx in _CHAN for m in [rx.search(names)] if m), None)
+        if not chan:
+            return None
+        sock = _SOCKET.search(names)
+        seen.add((sock.group(1) if sock else "0", chan))
+    return len(seen) or None
+
+
 def theoretical_bandwidth(sticks: list[dict]) -> dict:
     """Peak DRAM bandwidth = transfer rate x 8 bytes x memory channels.
 
-    Desktop platforms (AM4/AM5, LGA1700/1851) have 2 channels: 2 or 4 DIMMs still means 2
-    channels. DDR5 splits each DIMM into two 32-bit sub-channels, which doesn't change the total."""
+    Channels come from the DIMM slot names; if those can't be read, a dual-channel desktop is assumed
+    and the result says so. DDR5 splits each DIMM into two 32-bit sub-channels, which doesn't change
+    the total."""
     rates = [_mts(d.get("Configured Memory Speed")) or _mts(d.get("Speed")) for d in sticks]
     rates = [r for r in rates if r]
     rated = [_mts(d.get("Speed")) for d in sticks if _mts(d.get("Speed"))]
     if not rates:
         return {}
-    channels = min(len(sticks), 2)
+    parsed = memory_channels(sticks)
+    channels = parsed or min(len(sticks), 2)
     rate = min(rates)
     out = {"configured_mts": rate, "channels": channels,
+           "channels_source": "DIMM slot names" if parsed else "assumed (dual-channel desktop; slot names unreadable)",
            "theoretical_gbs": round(rate * 8 * channels / 1000, 1)}
     if rated and max(rated) > rate * 1.02:
         out["rated_mts"] = max(rated)

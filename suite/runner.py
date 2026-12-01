@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -192,13 +194,19 @@ class Context:
         full_env = os.environ.copy()
         if env:
             full_env.update(env)
+        # `sudo -n` only sees the cached credentials from our terminal (sudo's default tty-scoped
+        # timestamp), so sudo commands stay in our session in their own process group, like
+        # background(keep_tty=True). Everything else gets a new session.
+        sudo = cmd[:1] == ["sudo"]
+        group = {"process_group": 0} if sudo else {"start_new_session": True}
         try:
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  stdin=subprocess.DEVNULL, text=True, errors="replace",
-                                 cwd=cwd or self.work_dir, env=full_env, start_new_session=True)
+                                 cwd=cwd or self.work_dir, env=full_env, **group)
         except OSError as e:
             self.record_tool(tool or self._tool_for(cmd), False)
             return CmdResult(cmd, -1, "", "", error=str(e))
+        p.hwbench_sudo = sudo
         cleanup.register_proc(p)
         timed_out = False
         try:
@@ -217,6 +225,57 @@ class Context:
         if raw_name:
             self.save_raw(raw_name, res)
         return res
+
+    def watch(self, cmd: list[str], timeout: float, poll, interval: float = 1.0,
+              raw_name: str | None = None, tool: str | None = None) -> tuple[CmdResult, bool]:
+        """Run a tool like exec(), calling poll() every `interval` seconds while it runs. When poll()
+        returns True the tool is asked to stop (SIGINT, which fio and most benchmarks answer by printing
+        their results), and killed if it doesn't within 60 s. Returns (result, stopped_early).
+
+        Output goes to unnamed temp files, not pipes, so a chatty tool can't fill a pipe and block
+        while we're busy polling."""
+        try:
+            out_f, err_f = tempfile.TemporaryFile("w+", errors="replace"), tempfile.TemporaryFile("w+", errors="replace")
+            p = subprocess.Popen(cmd, stdout=out_f, stderr=err_f, stdin=subprocess.DEVNULL,
+                                 cwd=self.work_dir, start_new_session=True)
+        except OSError as e:
+            self.record_tool(tool or self._tool_for(cmd), False)
+            return CmdResult(cmd, -1, "", "", error=str(e)), False
+        cleanup.register_proc(p)
+        stopped = timed_out = False
+        deadline = time.monotonic() + timeout
+        try:
+            while p.poll() is None:
+                try:
+                    p.wait(timeout=interval)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                if time.monotonic() > deadline:
+                    timed_out = True
+                elif not stopped and poll():
+                    stopped = True
+                else:
+                    continue
+                try:
+                    os.killpg(p.pid, signal.SIGINT)
+                    p.wait(timeout=60)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                break
+        finally:
+            cleanup.stop_proc(p)
+            out_f.seek(0)
+            err_f.seek(0)
+            out, err = out_f.read(), err_f.read()
+            out_f.close()
+            err_f.close()
+        res = CmdResult(cmd, p.returncode, out, err, timed_out=timed_out)
+        ok = res.ok or (stopped and bool(out.strip()))   # stopped on purpose = not a failure
+        self.record_tool(tool or self._tool_for(cmd), ok)
+        if raw_name:
+            self.save_raw(raw_name, res)
+        return res, stopped
 
     def save_raw(self, name: str, res: CmdResult | str) -> None:
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", name)

@@ -1,0 +1,8 @@
+# benchmark output: hostnames, LAN addresses and a full hardware inventory
+results/
+
+# notes shared between the maintainer and Claude
+.documentation/
+
+__pycache__/
+*.pyc

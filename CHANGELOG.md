@@ -30,6 +30,113 @@ One command gives a complete, trustworthy health and performance snapshot of a L
 
 Nothing yet.
 
+## [0.5.0] - 2026-11-30
+
+Review batch 1, safety and correctness: fixes from your review list (`Fixes to include.md`; status of every
+item in `.documentation/review-triage.md`).
+
+### Changed
+- **Disk writes are bounded by size, not time.** A full run used to write about 490 GB: 90 s of looping
+  sequential writes plus 30 s of random writes per drive.
+  - Sequential write: one pass over the test file (quick runs loop the 1 GiB file to 8 GiB).
+  - Random write: stops after 4 GiB (1 GiB on quick runs).
+  - `--runtime` stays only as a 300 s safety cap. Reads stay time-based.
+  - About 21 GB per drive on a full run.
+  - Writes that finish in under 3 s get a "short measurement" note.
+- **Asking before writing to other drives.** Only the `--disk-path` drive is written to without asking. Every
+  other drive is listed at the start with its model, mount, removable/USB flag and the GB to be written, and
+  needs a yes (default no). Flags: `--allow-drive DEV|MOUNT` (repeatable), `--no-extra-drives`. A declined
+  drive becomes a skipped phase with the reason.
+- **Consent registry** (`suite/consent.py`): one place for every test that reaches beyond the run's own scratch
+  space, with risk classes `disruptive`, `extra_drive` and `high_wear`. The sudo question names tests by label
+  ("latency emulation on lo"), not internal keys. Every decision is listed under `consent` in the Run plan.
+- **AUR installs need review.** `--yes` covers pacman packages only. AUR packages need an interactive install
+  (yay/paru shows the PKGBUILD, no `--noconfirm`) or `--yes-aur`.
+- **Memory channels come from the DIMM slot names** (`DIMMA2`, `P0 CHANNEL A`, `ChannelA-DIMM0`,
+  `CPU1_DIMM_A1` …). Two sticks on one channel count once. If the names can't be read, dual-channel is assumed
+  and the report says so; a value above an assumed ceiling is never marked ✖ impossible.
+- **Disk comparison settings include the drive model and the write mode,** so "vs last run" never compares two
+  different drives. Kernel names swapped between boots on this PC: nvme0n1 is now the 990 PRO.
+- **STREAM binary cache** key = hash of source + flags + compiler version + what `-march=native` resolves to.
+  The binary only runs if you own it and nobody else can write to it; old builds are removed.
+
+### Added
+- **Opt-in SLC cache test** (`--slc-test` / asked at the start on full runs): writes until the drive's fast
+  cache runs out and stops ~10 s after the drop.
+  - Detection: `/proc/diskstats` write rate once a second; best 5 s median; a drop is 10 s below half of it.
+    Tested on synthetic traces, including noise and a short dip.
+  - Results: cache size, speed in and after the cache, GB written; plus a finding.
+  - Cap: min(200 GB, 25% of free space).
+  - `Context.watch()` runs a tool while polling it and stops it with SIGINT, so fio still prints its results.
+- `LICENSE` (MIT). `.gitignore` (`results/`, `.documentation/`, `__pycache__/`).
+
+### Fixed
+- `--iperf HOST` was dropped whenever `--skip` was given, even `--skip mem`.
+- The terminal verdict colour came from the verdict's wording; it now follows the worst finding.
+- `--reanalyse` invented the cooldown length for runs that didn't record it; it's now left unknown.
+- The HTML report built chart titles and tooltips with `innerHTML` from report data (GPU names, phase titles).
+  It now uses text nodes; tested with HTML in the GPU name, and it renders as text.
+- A failed `tc qdisc del` after the latency test was reported as "reverted". Undo steps now report failure, and
+  the phase notes it.
+- The sudo keepalive thread looped forever; it stops when the run ends.
+- Files opened without being closed in `--reanalyse`; a duplicate import; lambdas replaced by named functions.
+- Help text and docstring said 20–30 min (full) / 8–10 min (quick); it's ~45–60 / ~10.
+
+## [0.4.1] - 2026-11-30
+
+sysbench memory goes from a cache-bound number with a "low confidence" flag to a block-size sweep. The sweep
+measures where the CPU caches end and RAM begins.
+
+### Why
+sysbench's memory test makes one pass over a buffer of `--memory-block-size` bytes per event, and repeats until
+the time is up. The old phase used a 1 MiB block with `global` scope, so all 16 threads re-read one shared
+buffer from cache. That gave 902 GB/s "read", 12x the RAM's ceiling. Shared writes also fought over the same
+cache lines: 21 GB/s, against 300 GB/s with `local` scope. Sweeps on the 9700X showed:
+- **What it can't show:** under ~32 KiB the per-pass overhead dominates. While data is on-chip, sysbench's
+  8-byte loop is the limit (about 120 GB/s read per thread), so L1, L2 and L3 give the same number. Telling the
+  cache levels apart needs a vector kernel.
+- **What it can show:** read-only and write-only RAM bandwidth, which STREAM can't separate, and the working-set
+  size where data falls out of the caches.
+
+### Changed
+- **Block-size sweep** (`suite/memsweep.py`, `suite/bench/mem.py`): `--memory-scope=local`, sequential read and
+  write, from 4 KiB up to a total working set of 16x L3, doubling each step (x4 on `--quick`). Runs with
+  1 thread, then all threads. The sizes come from `lscpu` cache sizes (`suite/plan.py`: `caches`,
+  `sysbench_grid`, `sysbench_point_secs`). The working set has to reach 16x L3: at 4x it was still partly
+  cached. A full run takes about 2.5 min, a quick run under a minute.
+- **New results:** `RAM read/write (N threads)` (high confidence); `in-cache read/write (N threads)` (low
+  confidence, info only; labelled as a limit of sysbench's loop, not of the cache); and
+  `cache-to-RAM drop point (N threads)` in MiB. The drop point is where the read speed has fallen halfway from
+  in-cache to RAM, and it's compared with the cache sizes.
+- **Cross-checks:** *Memory bandwidth* no longer reports "tools disagree" on every run. STREAM measures mixed
+  read/write and sysbench measures reads only and writes only. The check now confirms STREAM Copy lies between
+  sysbench's write-only and read-only rates. A new check, *On-chip cache capacity*, compares the drop point with
+  L3 and with L2 + L3. It knows that one thread only gets its own core's L2.
+- **Reports:** new *Memory hierarchy* section. The Markdown report has a table. The HTML report has read and
+  write charts (log-log, 1 thread vs all threads, dashed cache-size lines, hover values, table view).
+- `--reanalyse` rebuilds the sweep results from `report.json`. Older runs keep their old sysbench numbers,
+  still flagged low confidence.
+
+### Fixed
+- `--only mem` crashed: sysbench is filed under `cpu`, so it was marked "not needed".
+
+### Measured on this PC (quick run)
+RAM read-only 58 GB/s, write-only 26 GB/s, STREAM Copy 35 / Triad 39 GB/s (consistent). In-cache plateau
+933 GB/s read (16 threads, loop-bound). Drop point ~34 MiB with all threads, close to the 32 MiB L3.
+
+## [0.4.0-1] - 2026-11-30
+
+Fixes from the first full run with the local network phase (2026-11-29 23:41).
+
+### Fixed
+- **Root-only network tests always failed with "sudo: a password is required"**, even after you agreed and
+  entered your password. `Runner.exec` started every command in a new session. That cut it off from the
+  terminal, and sudo caches credentials per terminal. Commands starting with `sudo` now stay in the run's session
+  in their own process group, the same way root monitors like turbostat do. This affected the latency
+  emulation (`tc netem`) and the NIC self-test (`ethtool -t`).
+- The TCP-buffer estimate said the latency test "needs your consent and root" even when you had agreed. It now
+  points to the Network test steps table, which gives the real reason.
+
 ## [0.4.0] - 2026-11-29
 
 Local network benchmarking. A full run now covers the network without needing a server; a server test is added
@@ -392,7 +499,7 @@ fixes in between. Status:
 | Cross-checks agree, or the disagreement is explained (STREAM vs sysbench is expected) | 4 | ✅ |
 | `--quick` run verified on the current version | 2 | ✅ verified on 0.3.0 |
 | Run with RAM at its rated speed (EXPO on), with the comparison showing the gain | 4 | ⏳ waiting on the BIOS change |
-| Local network phase in a full run, with ethtool installed | 2, 7 | ⏳ verified on 0.4.0 in quick runs without ethtool |
+| Local network phase in a full run, with ethtool installed | 2, 7 | ⏳ full run on 0.4.0: every step ran except netem (sudo bug, fixed in 0.4.0-1); re-check netem |
 | Consent prompt on a terminal: each disruptive test asked separately, declining works, `lo` is clean afterwards (incl. Ctrl+C during the latency test) | 7 | ⏳ not run yet (needs your terminal and sudo) |
 | Network phase (`--iperf`) tested against a real server | 2 | ✅ verified on 0.3.1 (gigabit, wired) |
 | Required-tool decline path (exit 1, nothing written) re-tested on the current version | 6 | ⏳ last verified on 0.1 |

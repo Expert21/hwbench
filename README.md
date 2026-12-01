@@ -12,6 +12,7 @@ python3 hwbench.py --only net                    # local network only: this PC +
 python3 hwbench.py --iperf 192.168.1.10          # also test against a server (run `iperf3 -s -J` on it first)
 python3 hwbench.py --no-disruptive               # never run tests that can disrupt connectivity
 python3 hwbench.py --disk-path /mnt/games        # benchmark only this drive
+python3 hwbench.py --allow-drive /mnt/games --slc-test   # agree in advance: extra drive + SLC cache test
 python3 hwbench.py --reanalyse results/<run>      # rebuild findings / cross-checks / reports of an old run
 python3 hwbench.py --tool-path furmark=/opt/FurMark2/furmark
 ```
@@ -27,13 +28,15 @@ Python 3 standard library only. Version history and the road to 1.0 are in [CHAN
 | **Hardware-specific** | `nvidia-smi`, `amdgpu_top`, `intel_gpu_top`, `nvme-cli`, `iw` (Wi-Fi) | Skipped silently when you don't have that hardware. If you do, they're offered like optional tools. |
 
 - If you skip a component (for example `--skip gpu`), its required tool isn't demanded.
-- `--yes` installs everything without asking. `--no-install` never installs.
+- `--yes` installs missing **repo** (pacman) packages without asking. AUR packages (y-cruncher, FurMark,
+  GravityMark) are build scripts written by other people that run as your user, so `--yes` alone skips them.
+  Install them interactively (yay/paru shows you the PKGBUILD) or add `--yes-aur`. `--no-install` never installs.
 - Without a terminal, `--no-install` is the default.
 - Tools that need root (`dmidecode`, `smartctl`, `turbostat`) use sudo if you allow it. Otherwise the extra detail they give is just left out.
 
 ## Unattended, hardware-driven runs
 
-After the questions at the start (installs, consent for tests that can disrupt connectivity, sudo), nothing needs input: there are no dashboards, score boxes or windows to click.
+After the questions at the start (installs, consent for extra drives and for tests that can disrupt connectivity or add SSD wear, sudo), nothing needs input: there are no dashboards, score boxes or windows to click.
 - **GravityMark:** the AUR `gravitymark` command opens a web dashboard (`Browser.x64` on localhost). The script runs the real `GravityMark.x64` directly, with `-close 1`, and never starts the dashboard.
 - **FurMark:** runs with `--no-score-box`. Its `--furmark-vram-test-gb` and `--disable-traces` options crash FurMark 2.11 on Linux, so they're not used.
 - **Root monitors:** turbostat runs through `sudo -n` in the script's own terminal session, because sudo's cached password is tied to the terminal.
@@ -43,8 +46,8 @@ Before benchmarking, `suite/plan.py` picks each tool's options from the detected
 | | Full run | `--quick` |
 |---|---|---|
 | CPU | sysbench, 7-Zip, y-cruncher (largest size that fits in RAM), stress-ng 300 s + a 60 s every-method pass | small sizes, 60 s |
-| RAM | STREAM-style arrays sized well past the L3 cache, sysbench kept only as a cross-check | smaller arrays |
-| Storage | **every drive** with a writable mount; file 2x RAM (max 16 GiB, trimmed to free space); 90 s sequential write | one drive, 1 GiB |
+| RAM | STREAM-style arrays sized well past the L3 cache; sysbench block-size sweep (1 thread + all threads, 4 KiB up to 16x L3): RAM read-only / write-only bandwidth and where the caches run out | x4 steps, smaller arrays |
+| Storage | the `--disk-path` drive, plus **each other drive you agree to** at the start; file 2x RAM (max 16 GiB, trimmed to free space); writes are **size-bound**: one sequential pass + 4 GiB of random 4K writes (~21 GB per drive); reads 30 s each; opt-in SLC cache test | one drive, 1 GiB file, 8 GiB sequential + 1 GiB random |
 | Network, local (always) | adapters (ethtool / iw), TCP and queueing settings, router ping + ARP (50 pings), loopback iperf3 TCP 1 + 4 streams and UDP flood (15 s each), error/drop/retransmit counters before vs after; with consent: latency emulation at 20 / 50 ms and the NIC self-test | 10 pings, TCP 1 stream 5 s, no UDP, latency 20 ms only |
 | Network, server (with `--iperf HOST`) | ping latency/jitter/loss (30 pings); iperf3 upload + download with 1 and 4 streams, 30 s each; checked against the link's TCP maximum; NIC byte and kernel retransmit counters cross-checked against iperf3 | 10 pings, 1 stream, 10 s |
 | GPU | vkmark + glmark2 at the monitor's native size; GravityMark in every renderer the GPU supports (Vulkan, compute, mesh shader, ray tracing, OpenGL); clpeak on the graphics card only, through Vulkan and OpenCL (fp32/fp16/fp64/mixed/int8/matrix, VRAM + PCIe bandwidth; clpeak 1.x and 3.x both supported, rusticl auto-enabled); FurMark at native size for 300 s | 720p, Vulkan only, 60 s |
@@ -102,8 +105,23 @@ For each sustained-load phase, the script compares the first ~15 s against the h
   - PCIe link below max speed/width under load;
 - **Storage:**
   - drive temperature reaching its throttle threshold;
-  - write speed collapsing. This is told apart from SLC cache exhaustion by temperature.
+  - write speed collapsing. This is told apart from SLC cache exhaustion by temperature;
+  - with the opt-in SLC test: the size of the fast write cache, and the speed before and after it.
 - **System:** swapping during a phase, and a busy system during the idle baseline.
+
+## Writing to drives: what's asked, and how much is written
+
+A run only writes to the drive holding `--disk-path` (by default, this folder) without asking. Everything
+else is asked once at the start, default no; without a terminal it's declined unless a flag agreed in advance:
+
+| Offer | What's written | Flags |
+|---|---|---|
+| Test files on another drive | a temporary test file: one sequential pass (≤16 GiB) + 4 GiB random writes, ~21 GB in all; deleted afterwards. The prompt lists the drive's model, mount, whether it's removable / USB, and the amount | `--allow-drive /mnt/games` (a mount path is safer than `nvme1n1`: kernel drive names can swap between boots), `--no-extra-drives` |
+| SLC cache test (full runs) | keeps writing until the drive's fast write cache runs out, stops ~10 s after the speed drops, and reports the cache size. At most min(200 GB, 25% of free space) per drive | `--slc-test`, `--no-slc-test` |
+
+The SLC test watches the drive's own write counter (`/proc/diskstats`) once a second. It stops once the
+speed has stayed below half of its best for 10 s. Dynamic SLC caches shrink as a drive fills, so the size it
+reports depends on how full the drive is.
 
 ## Cleanup
 
@@ -116,6 +134,8 @@ System changes are reverted the same way, before anything else: the `tc netem` d
 after each latency test, again at exit, and a final check makes sure no netem qdisc is left on `lo`.
 
 Kept: `results/`, any packages installed, and the compiled STREAM-style binary in `~/.cache/sysbench-suite/`.
+That binary is rebuilt when the source, compiler flags, compiler version or CPU change, and it's only run if
+you own it and nobody else can write to it.
 
 ## Notes
 

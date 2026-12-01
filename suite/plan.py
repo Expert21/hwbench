@@ -13,6 +13,7 @@ import os
 import re
 
 from . import hw as HW
+from . import memsweep as MS
 from . import tools as T
 
 GIB = 1 << 30
@@ -26,14 +27,23 @@ def _size_bytes(s: str | None) -> int | None:
     return int(float(m.group(1)) * {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}[m.group(2)])
 
 
-def _mem_available() -> int:
+def _meminfo(key: str) -> int:
     try:
-        for line in open("/proc/meminfo"):
-            if line.startswith("MemAvailable"):
-                return int(line.split()[1]) * 1024
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith(key + ":"):
+                    return int(line.split()[1]) * 1024
     except OSError:
         pass
     return 0
+
+
+def _mem_available() -> int:
+    return _meminfo("MemAvailable")
+
+
+def mem_total() -> int:
+    return _meminfo("MemTotal") or 8 * GIB
 
 
 def _why(d: dict, key: str, value, reason: str) -> None:
@@ -81,7 +91,16 @@ def mem_plan(specs: dict, quick: bool) -> dict:
          f"{elems * 8 / 2**20:.0f} MiB per array = {elems * 8 / l3:.0f}x the {l3 >> 20} MiB L3, "
          f"limited to 1/3 of available RAM")
     _why(p, "stream_reps", 5 if quick else 20, "best-of-N repetitions")
-    _why(p, "sysbench_secs", 8 if quick else 20, "kept as a cross-check against STREAM")
+    caches = MS.cache_sizes(c)
+    threads = c.get("threads") or os.cpu_count() or 1
+    g = MS.grid(caches, threads, quick, ram_budget=avail // 4)
+    _why(p, "caches", {k: caches[k] for k in ("l1d", "l2", "l3", "l2_total", "l2_instances") if k in caches},
+         "per-core L1d / L2 and shared L3 from lscpu; the sweep is laid out around them")
+    _why(p, "sysbench_grid", g,
+         f"block size per thread (local scope), {MS.human(MS.MIN_BLOCK)} up to a working set of "
+         f"{MS.DRAM_FACTOR}x L3 so the last points come from RAM only; 1 thread, then all {threads}; "
+         f"{'x4' if quick else 'x2'} steps; capped at 1/4 of available RAM")
+    _why(p, "sysbench_point_secs", 1 if quick else 2, "per point, read and write each")
     if m.get("theoretical_gbs"):
         _why(p, "theoretical_gbs", m["theoretical_gbs"],
              f"{m['configured_mts']:.0f} MT/s x 8 bytes x {m['channels']} channels")
@@ -111,12 +130,19 @@ def disk_plan(args, quick: bool, ram: int) -> dict:
         size, size_why = "1G", "quick run"
     else:
         gib = int(max(2, min(16, 2 * ram / GIB)))
-        size, size_why = f"{gib}G", "2x RAM (max 16 GiB) so the OS page cache and the drive's SLC " \
-                                    "cache can't hide the real write speed; trimmed to free space per drive"
+        size, size_why = f"{gib}G", "large enough to get past the drive's DRAM buffer and small write caches " \
+                                    "(2x RAM, max 16 GiB; fio uses direct I/O, so the OS page cache isn't " \
+                                    "involved); trimmed to free space per drive"
     p = {"targets": targets}
     _why(p, "file_size", size, size_why)
-    _why(p, "seqwrite_secs", 30 if quick else 90, "long sequential write exposes SLC-cache exhaustion")
-    _why(p, "other_secs", 10 if quick else 30, "read / random phases")
+    _why(p, "seqwrite_io_size", "8G" if quick else size,
+         "sequential write stops after this much data, not after a fixed time: one pass over the test file "
+         "(quick runs loop the small file to 8 GiB so the measurement lasts a few seconds). The SLC cache "
+         "running out is a separate opt-in test")
+    _why(p, "randwrite_io_size", "1G" if quick else "4G", "random 4K writes stop after this much data, not after "
+                                                          "a fixed time")
+    _why(p, "write_cap_secs", 300, "safety limit so a failing drive can't hang the run")
+    _why(p, "other_secs", 10 if quick else 30, "read phases run for a fixed time (reads don't wear the drive)")
     return p
 
 
@@ -297,7 +323,7 @@ def build(hw, specs: dict, tools, args) -> dict:
 def summary_rows(plan: dict) -> list[tuple[str, str, str]]:
     """(component, option, 'value - why') rows for the reports."""
     rows = []
-    for comp in ("cpu", "mem", "disk", "gpu", "net"):
+    for comp in ("cpu", "mem", "disk", "gpu", "net", "consent"):
         p = plan.get(comp)
         if not p:
             continue
@@ -308,7 +334,18 @@ def summary_rows(plan: dict) -> list[tuple[str, str, str]]:
             if k == "targets":
                 for t in v:
                     val = t["path"] or "skipped"
-                    rows.append((comp, f"drive {'/'.join(t.get('disks') or [])}", f"{val} - {t.get('why') or t.get('skip')}"))
+                    model = ((t.get("info") or {}).get("model"))
+                    slc = f"; SLC test up to {t['slc_cap'] / 1e9:.0f} GB" if t.get("slc_cap") else ""
+                    rows.append((comp, f"drive {'/'.join(t.get('disks') or [])}" + (f" ({model})" if model else ""),
+                                 f"{val} - {t.get('skip') or t.get('why')}{slc}"))
+                continue
+            if k == "caches":
+                v = ", ".join(f"{kk.replace('_total', ' total').upper()} {MS.human(vv)}" for kk, vv in v.items())
+            elif k == "sysbench_grid":
+                v = "; ".join(f"{t} thread{'s' if t != '1' else ''}: {MS.human(sz[0])}..{MS.human(sz[-1])} "
+                              f"({len(sz)} points)" for t, sz in v.items())
+            if k in ("caches", "sysbench_grid"):
+                rows.append((comp, k, f"{v} - {why[k]}" if k in why else str(v)))
                 continue
             if isinstance(v, dict):
                 sub_why = v.get("why", {})

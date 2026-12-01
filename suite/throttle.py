@@ -317,6 +317,22 @@ def analyse_disk(phases, samples, th) -> list[dict]:
                                        "Temperature was fine, so this is most likely the SLC write cache "
                                        "filling up (normal for TLC/QLC drives), not throttling."),
                                       ph["name"]))
+    for ph in phases:   # opt-in SLC cache test: a measurement, reported as info
+        slc = (ph.get("extra") or {}).get("slc")
+        disks = ((ph.get("extra") or {}).get("target") or {}).get("disks") or ["drive"]
+        if not slc:
+            continue
+        if slc.get("cache_bytes"):
+            out.append(_f("Storage", "info", f"{disks[0]} SLC write cache ≈ {slc['cache_bytes'] / 1e9:.0f} GB",
+                          f"{slc['in_cache_mbs']:.0f} MB/s until about {slc['cache_bytes'] / 1e9:.0f} GB, then "
+                          f"{slc['after_mbs']:.0f} MB/s. The test stopped ~10 s after the drop "
+                          f"({slc['written_bytes'] / 1e9:.0f} GB written in total). Dynamic SLC caches shrink as "
+                          "the drive fills, so expect a smaller cache when it's fuller.", ph["name"]))
+        elif slc.get("written_bytes"):
+            out.append(_f("Storage", "info", f"{disks[0]}: no SLC cache drop within "
+                                             f"{slc['written_bytes'] / 1e9:.0f} GB",
+                          f"Write speed held for the whole test (limit {slc['cap_bytes'] / 1e9:.0f} GB). Either the "
+                          "cache is bigger than that or the drive writes at full speed without one.", ph["name"]))
     # what sits between fio and the drive: encryption / CoW / compression cost speed (mostly writes)
     stacks = {}
     for ph in phases:
@@ -545,7 +561,7 @@ def analyse_net_local(phases) -> list[dict]:
             out.append(_f("Network", "info", f"Estimate: TCP buffers may cap one connection below your link "
                                              f"beyond ~{r} ms",
                           f"{lim['why']}, vs {tcp_max} Mbit/s usable on your link. Not measured this run (the "
-                          "latency emulation test needs your consent and root); nearby servers (<10 ms) are "
+                          "latency emulation test didn't run - see Network test steps); nearby servers (<10 ms) are "
                           "unaffected.", "net_local"))
     for rtt, v in sorted((ex.get("netem") or {}).items(), key=lambda kv: float(kv[0])):
         lim = window_limit_mbps(sc, float(rtt))

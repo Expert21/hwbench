@@ -446,7 +446,10 @@ def netem_tests(ctx, ph, plan: dict) -> None:
                 real = num(r"= [\d.]+/([\d.]+)/", pr.output)
                 r, data = _client(ctx, ip, port, secs, 1, raw=f"net_local_iperf3_netem_{rtt}")
             finally:
-                cleanup.undo_now(undo)
+                undone, why = cleanup.undo_now(undo)
+                if not undone:
+                    ph.note(f"could not remove the netem delay from lo right away ({why}); "
+                            "retried at the end of the test")
             bps = ((data.get("end") or {}).get("sum_received") or {}).get("bits_per_second")
             if not bps:
                 _step(ph, f"netem_{rtt}", f"{title}, {rtt} ms RTT", "failed", data.get("error") or r.describe_failure())

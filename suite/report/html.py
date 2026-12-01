@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import html
 import json
+import math
 
 from .md import hardware_rows, friendly_col, _fmt, _delta, STEP_ICON
 from ..plan import summary_rows
+from .. import memsweep as MS
 
 CHARTS = [
     # id, title, unit, [(column, label)], threshold key(s)
@@ -97,6 +99,7 @@ __NETSTEPS__
 <p class="note">When several tools measure the same thing they're compared here. ★ = most trustworthy source, ✖ = physically impossible for this hardware.</p>
 __CROSS__
 
+__MEMSWEEP__
 <h2>Sensor table by phase</h2>
 <div class="card"><details><summary>Show min / avg / max for every sensor in every phase</summary>__STATS__</details>
 <p class="note">Every reading is also in <code>samples.csv</code> next to this file.</p></div>
@@ -122,11 +125,15 @@ function niceTicks(lo,hi,n){const span=hi-lo||1;const step0=span/n;const mag=Mat
  const step=[1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=step0);const out=[];for(let v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step)out.push(+v.toFixed(6));return out;}
 function fmtT(s){const m=Math.floor(s/60),r=Math.round(s%60);return m?`${m}m${String(r).padStart(2,"0")}`:`${r}s`;}
 const tip=document.getElementById("tip");
+// report data (GPU names, phase titles ...) only ever goes in as text, never as HTML
+function mk(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function setTip(title,rows){tip.replaceChildren(mk("b",null,title));rows.forEach(r=>{const row=mk("div","row");const l=mk("span");
+ const sw=mk("span","sw");sw.style.background=`var(--series-${r.s})`;l.append(sw,document.createTextNode(r.l));row.append(l,mk("span",null,r.v));tip.append(row);});}
 function chart(cfg){
  const rows=DATA.samples;const series=cfg.series.filter(s=>rows.some(r=>r[s.col]!=null));
  if(!series.length)return;
  const box=document.createElement("div");box.className="card chart";document.getElementById("charts").appendChild(box);
- box.innerHTML=`<h3>${cfg.title} <span class="note">(${cfg.unit})</span></h3>`;
+ {const h3=mk("h3",null,cfg.title+" ");h3.append(mk("span","note",`(${cfg.unit})`));box.append(h3);}
  const leg=document.createElement("div");leg.className="legend";box.appendChild(leg);
  series.forEach((s,i)=>{leg.insertAdjacentHTML("beforeend",`<span><i style="background:var(--series-${i+1})"></i>${s.label}</span>`)});
  const refs=cfg.refs.filter(r=>r.value!=null);
@@ -166,15 +173,20 @@ function chart(cfg){
   const t=t0+(p.x-m.l)/(W-m.l-m.r)*(t1-t0);let lo2=0,hi2=rows.length-1;while(hi2-lo2>1){const mid=(lo2+hi2)>>1;if(rows[mid].t<t)lo2=mid;else hi2=mid;}
   const r=Math.abs(rows[lo2].t-t)<Math.abs(rows[hi2].t-t)?rows[lo2]:rows[hi2];
   cross.setAttribute("x1",x(r.t));cross.setAttribute("x2",x(r.t));cross.setAttribute("visibility","visible");
-  let h=`<b>${fmtT(r.t)} · ${DATA.phaseTitles[r.phase]||r.phase}</b>`;
+  const trows=[];
   series.forEach((s,i)=>{const v=r[s.col];const dt=dots[i];if(v==null){dt.setAttribute("visibility","hidden");}else{dt.setAttribute("cx",x(r.t));dt.setAttribute("cy",y(v));dt.setAttribute("visibility","visible");}
-   h+=`<div class="row"><span><span class="sw" style="background:var(--series-${i+1})"></span>${s.label}</span><span>${v==null?"—":v+" "+cfg.unit}</span></div>`;});
-  tip.innerHTML=h;tip.style.display="block";const tx=ev.clientX+16,ty=ev.clientY+12;
+   trows.push({s:i+1,l:s.label,v:v==null?"—":v+" "+cfg.unit});});
+  setTip(`${fmtT(r.t)} · ${DATA.phaseTitles[r.phase]||r.phase}`,trows);tip.style.display="block";const tx=ev.clientX+16,ty=ev.clientY+12;
   tip.style.left=Math.min(tx,innerWidth-tip.offsetWidth-8)+"px";tip.style.top=Math.min(ty,innerHeight-tip.offsetHeight-8)+"px";}
  hit.addEventListener("pointermove",move);
  hit.addEventListener("pointerleave",()=>{tip.style.display="none";cross.setAttribute("visibility","hidden");dots.forEach(d=>d.setAttribute("visibility","hidden"));});
 }
 DATA.charts.forEach(chart);
+
+document.querySelectorAll("svg.sweep [data-tip]").forEach(c=>{
+ c.addEventListener("mousemove",ev=>{const d=JSON.parse(c.dataset.tip);setTip(d.h,d.rows);
+  tip.style.display="block";tip.style.left=Math.min(ev.clientX+14,innerWidth-200)+"px";tip.style.top=(ev.clientY+14)+"px";});
+ c.addEventListener("mouseleave",()=>{tip.style.display="none";});});
 </script></body></html>
 """
 
@@ -208,6 +220,98 @@ def _chart_configs(data: dict) -> list[dict]:
             "zero": unit in ("W", "MHz"),
         })
     return out
+
+
+def _sweep_data(data: dict):
+    ph = next((p for p in data.get("phases", []) if p["name"] == "mem"
+               and (p.get("extra") or {}).get("sysbench_sweep", {}).get("analysis")), None)
+    return ph["extra"]["sysbench_sweep"] if ph else None
+
+
+def _memsweep_html(data: dict) -> str:
+    """Two log-log small multiples (read, write): GB/s vs working set, 1 thread vs all threads."""
+    sw = _sweep_data(data)
+    if not sw:
+        return ""
+    an, caches = sw["analysis"], sw.get("caches") or {}
+    tkeys = sorted(an, key=int)
+    lab = {t: "1 thread" if t == "1" else f"{t} threads" for t in tkeys}
+    ser = {t: i + 1 for i, t in enumerate(tkeys)}
+    allp = [pt for t in tkeys for o in ("read", "write") for pt in (an[t].get(o) or {}).get("points", [])]
+    if not allp:
+        return ""
+    xs = [p[0] for p in allp]
+    x0, x1 = math.log2(min(xs)), math.log2(max(xs))
+    W, H, m = 560, 270, {"l": 52, "r": 14, "t": 30, "b": 30}
+
+    def xpos(v):
+        return m["l"] + (math.log2(v) - x0) / max(x1 - x0, 1) * (W - m["l"] - m["r"])
+    refs = [("L3", caches.get("l3"))]
+    if caches.get("l2_total") and caches.get("l3"):
+        refs.append(("L2+L3", caches["l2_total"] + caches["l3"]))
+    charts = []
+    for oper in ("read", "write"):
+        ys = [p[1] for t in tkeys for p in (an[t].get(oper) or {}).get("points", [])]
+        if not ys:
+            continue
+        y0, y1 = math.floor(math.log10(min(ys))), math.ceil(math.log10(max(ys)))
+
+        def ypos(v):
+            return m["t"] + (y1 - math.log10(v)) / max(y1 - y0, 1) * (H - m["t"] - m["b"])
+        g = [f"<svg class='sweep' viewBox='0 0 {W} {H}' role='img' aria-label='sysbench {oper} GB/s by working set'>"]
+        for e in range(y0, y1 + 1):   # decade gridlines
+            yy = ypos(10 ** e)
+            g.append(f"<line x1='{m['l']}' x2='{W - m['r']}' y1='{yy:.1f}' y2='{yy:.1f}' stroke='var(--grid)'/>"
+                     f"<text x='{m['l'] - 6}' y='{yy + 4:.1f}' text-anchor='end'>{10 ** e:g}</text>")
+        b = 1 << int(math.ceil(x0))
+        while b <= 2 ** x1:   # x ticks every 4x
+            g.append(f"<text x='{xpos(b):.1f}' y='{H - 8}' text-anchor='middle'>{_e(MS.human(b))}</text>")
+            b *= 4
+        for i, (name, v) in enumerate(refs):   # first label left of its line, second right: they sit close
+            if v and 2 ** x0 <= v <= 2 ** x1:
+                xx = xpos(v)
+                tx, anchor = (xx - 4, "end") if i == 0 else (xx + 4, "start")
+                g.append(f"<line x1='{xx:.1f}' x2='{xx:.1f}' y1='{m['t']}' y2='{H - m['b']}' stroke='var(--text-secondary)' "
+                         f"stroke-dasharray='5 4' stroke-width='1.2'/>"
+                         f"<text x='{tx:.1f}' y='{m['t'] + 10}' text-anchor='{anchor}'>{name}</text>")
+        hover = {}
+        for t in tkeys:
+            pts = (an[t].get(oper) or {}).get("points", [])
+            if not pts:
+                continue
+            d = "M" + " L".join(f"{xpos(x):.1f},{ypos(y):.1f}" for x, y in pts)
+            g.append(f"<path d='{d}' fill='none' stroke='var(--series-{ser[t]})' stroke-width='2' "
+                     "stroke-linejoin='round' stroke-linecap='round'/>")
+            for x, y in pts:
+                g.append(f"<circle cx='{xpos(x):.1f}' cy='{ypos(y):.1f}' r='4' fill='var(--series-{ser[t]})' "
+                         "stroke='var(--surface-1)' stroke-width='2'/>")
+                hover.setdefault(x, []).append({"s": ser[t], "l": lab[t], "v": f"{y:,.1f} GB/s"})
+            lx, ly = pts[0]   # direct label at the line start: the lines meet at RAM speed on the right
+            g.append(f"<text x='{xpos(lx):.1f}' y='{ypos(ly) - 10:.1f}' text-anchor='start'>{_e(lab[t])}</text>")
+        for x, rows in hover.items():   # one hit column per working-set size, wider than the marks
+            tip = json.dumps({"h": f"working set {MS.human(x)}", "rows": rows})
+            g.append(f"<rect data-tip='{_e(tip)}' x='{xpos(x) - 10:.1f}' y='{m['t']}' width='20' "
+                     f"height='{H - m['t'] - m['b']}' fill='transparent'/>")
+        g.append(f"<text x='{m['l'] - 6}' y='{m['t'] - 16}' text-anchor='end'>GB/s</text></svg>")
+        charts.append(f"<div class='card chart'><h3>{oper.capitalize()}s</h3><div class='legend'>"
+                      + "".join(f"<span><i style='background:var(--series-{ser[t]})'></i>{_e(lab[t])}</span>" for t in tkeys)
+                      + "<span><i class='dash'></i>cache size</span></div>" + "".join(g) + "</div>")
+    rows = []
+    for x in sorted({p[0] for p in allp}):
+        cells = []
+        for t in tkeys:
+            for o in ("read", "write"):
+                v = next((p[1] for p in (an[t].get(o) or {}).get("points", []) if p[0] == x), None)
+                cells.append(f"<td class='num'>{'' if v is None else f'{v:,.1f}'}</td>")
+        rows.append(f"<tr><td>{_e(MS.human(x))}</td>{''.join(cells)}</tr>")
+    head = "".join(f"<th style='text-align:right'>{_e(lab[t])} {o}</th>" for t in tkeys for o in ("read", "write"))
+    return ("<h2>Memory hierarchy (sysbench block-size sweep)</h2><p class='note'>sysbench re-reads (or re-writes) "
+            "a buffer of a chosen size; total working set = threads × buffer size (x axis, log scale). Flat on the "
+            "left = data on-chip, where sysbench's 8-byte loop is the limit, so L1/L2/L3 look the same; the drop is "
+            "where data no longer fits in the caches; flat on the right = RAM speed. Hover for values.</p>"
+            f"<div class='grid2'>{''.join(charts)}</div><div class='card' style='margin-top:16px'><details><summary>"
+            f"Table view (GB/s)</summary><table><thead><tr><th>Working set</th>{head}</tr></thead><tbody>"
+            f"{''.join(rows)}</tbody></table></details></div>")
 
 
 def render(data: dict, samples: list[dict]) -> str:
@@ -340,6 +444,7 @@ def render(data: dict, samples: list[dict]) -> str:
                  "__FINDINGS__": "".join(frows), "__HARDWARE__": hw, "__RESULTS__": "".join(rrows),
                  "__PREV__": prev, "__STATS__": "".join(stat_html), "__TOOLS__": trows,
                  "__CROSS__": "".join(cross) or "<div class='card note'>No overlapping measurements.</div>",
-                 "__COVERAGE__": cov, "__PLAN__": plan_html, "__NETSTEPS__": net_html}.items():
+                 "__COVERAGE__": cov, "__PLAN__": plan_html, "__NETSTEPS__": net_html,
+                 "__MEMSWEEP__": _memsweep_html(data)}.items():
         out = out.replace(k, v)
     return out.replace("__DATA__", payload)

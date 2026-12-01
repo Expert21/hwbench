@@ -213,7 +213,9 @@ def detect(tools: list[Tool], hw: Hardware, components: set[str],
             if not present:
                 t.status, t.note = NO_HW, why
                 continue
-        if t.component != "specs" and t.component not in components:
+        # sysbench is filed under cpu but also runs the memory sweep
+        uses = {t.component} | ({"mem"} if t.key == "sysbench" else set())
+        if t.component != "specs" and not uses & components:
             t.status, t.note = NOT_NEEDED, f"{t.component} benchmarks not selected"
             continue
         path = _find_binary(t, overrides)

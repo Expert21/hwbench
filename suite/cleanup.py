@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import threading
 
-from .util import info, dim
+from .util import info, dim, warn
 
 _lock = threading.Lock()
 _paths: list[str] = []
@@ -65,16 +65,26 @@ def register_undo(label: str, fn) -> tuple:
     return item
 
 
-def undo_now(item: tuple) -> None:
-    """Revert one registered change immediately (and forget it)."""
+def _undo_ok(result) -> tuple[bool, str]:
+    """An undo function may return a CmdResult (checked via .ok), False, or nothing (= success)."""
+    if result is False:
+        return False, "the undo step reported failure"
+    if getattr(result, "ok", True) is False:
+        msg = (getattr(result, "stderr", "") or getattr(result, "stdout", "") or "").strip()
+        return False, msg[:160] or "command failed"
+    return True, ""
+
+
+def undo_now(item: tuple) -> tuple[bool, str]:
+    """Revert one registered change immediately (and forget it). Returns (ok, why-not)."""
     with _lock:
         if item not in _undo:
-            return
+            return True, ""
         _undo.remove(item)
     try:
-        item[1]()
-    except Exception:
-        pass
+        return _undo_ok(item[1]())
+    except Exception as e:
+        return False, str(e)
 
 
 def stop_proc(p: subprocess.Popen, timeout: float = 5) -> None:
@@ -124,11 +134,13 @@ def cleanup(verbose: bool = True) -> list[str]:
         _undo.clear()
     for label, fn in undo:   # system changes first: they matter more than temp files
         try:
-            fn()
-            if verbose:
+            ok, why = _undo_ok(fn())
+            if not ok:
+                warn(f"could not revert {label}: {why}")
+            elif verbose:
                 info(f"reverted: {label}")
         except Exception as e:
-            info(f"could not revert {label}: {e}")
+            warn(f"could not revert {label}: {e}")
     for p in procs:
         stop_proc(p)
     removed = []

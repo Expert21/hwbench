@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import time
+from statistics import median
 
 from .. import cleanup
 from .. import hw as HW
 from .. import tools as T
 
 
-def _parse_size(s: str) -> int:
+def parse_size(s: str) -> int:
     s = s.strip().upper().rstrip("B").rstrip("I")
     mult = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
     if s and s[-1] in mult:
@@ -49,7 +51,7 @@ def run_disk(ctx, targets: list[dict]) -> None:
 def _run_one(ctx, target: dict, label: str, plan: dict) -> None:
     fio = T.avail(ctx.tools, "fio")
     base = os.path.abspath(target["path"])
-    size = _parse_size(plan.get("file_size") or ctx.args.disk_size)
+    size = parse_size(plan.get("file_size") or ctx.args.disk_size)
     free = shutil.disk_usage(base).free
     margin = 1 << 30
     if free < size * 1.2 + margin:
@@ -65,24 +67,34 @@ def _run_one(ctx, target: dict, label: str, plan: dict) -> None:
     engine = "libaio"
     model = target.get("model")
     stack = HW.storage_stack(base)
+    io_size = parse_size(str(plan.get("randwrite_io_size") or ("1G" if ctx.args.quick else "4G")))
+    seq_io = max(size, parse_size(str(plan.get("seqwrite_io_size") or size)))
+    cap_secs = int(plan.get("write_cap_secs") or 300)
     for suffix, rw, bs, qd, what in JOBS:
         name = f"disk_{label}_{suffix}"
         title = f"Storage {label}{' (' + model + ')' if model else ''} {what}"
-        secs = int(plan.get("seqwrite_secs") or ctx.dur(15, 60)) if rw == "write" else \
-            int(plan.get("other_secs") or ctx.dur(10, 30))
+        writes = rw in ("write", "randwrite")
+        secs = cap_secs if writes else int(plan.get("other_secs") or ctx.dur(10, 30))
         with ctx.phase(name, "disk", title) as ph:
             ph.extra["target"] = {**target, "path": base, "file_size": size, "stack": stack}
             ph.extra["job"] = suffix
-            ph.extra["settings"] = {"file_size": size, "secs": secs, "fs": stack.get("fs"),
-                                    "encrypted": stack.get("encrypted")}
+            # writes stop after a fixed amount of data (wear), reads after a fixed time; the drive's
+            # model is part of the settings because kernel names (nvme0n1 ...) can swap between boots
+            ph.extra["settings"] = {"file_size": size, "fs": stack.get("fs"), "encrypted": stack.get("encrypted"),
+                                    "model": model, **({"io_mode": "size", "io_bytes": seq_io if rw == "write" else io_size}
+                                                       if writes else {"io_mode": "time", "secs": secs})}
             r = None
             for attempt in (engine, "psync"):
                 cmd = [fio, f"--name={name}", f"--filename={testfile}", f"--rw={rw}", f"--bs={bs}",
                        f"--iodepth={qd if attempt != 'psync' else 1}", f"--ioengine={attempt}",
-                       "--direct=1", f"--size={size}", f"--runtime={secs}", "--time_based",
+                       "--direct=1", f"--size={size}", f"--runtime={secs}",
                        "--group_reporting", "--output-format=json"]
-                if rw in ("write", "randwrite"):
-                    cmd.append("--end_fsync=1")
+                if writes:
+                    cmd.append(f"--io_size={seq_io if rw == 'write' else io_size}")
+                if writes:
+                    cmd.append("--end_fsync=1")   # size-bound; --runtime is only a safety cap
+                else:
+                    cmd.append("--time_based")
                 r = ctx.exec(cmd, timeout=secs + 300, raw_name=f"{name}_fio")
                 if r.ok:
                     engine = attempt
@@ -107,6 +119,10 @@ def _run_one(ctx, target: dict, label: str, plan: dict) -> None:
             p99 = pct.get("99.000000")
             if p99:
                 ph.add("p99 latency", p99 / 1000, "µs", "fio", better="lower")
+            run_s = (job.get("job_runtime") or 0) / 1000
+            if writes and 0 < run_s < 3:
+                ph.note(f"short measurement ({run_s:.1f} s): the write finished quickly, so this number is "
+                        "noisier than a longer test; compare it with care")
             if engine == "psync":
                 ph.note("libaio unavailable; ran with psync (QD1) - numbers are not comparable")
     # remove the multi-GB test file right away rather than waiting for exit
@@ -114,3 +130,121 @@ def _run_one(ctx, target: dict, label: str, plan: dict) -> None:
         os.remove(testfile)
     except OSError:
         pass
+    if target.get("slc_cap"):
+        _slc_test(ctx, target, label, scratch, fio, stack)
+
+
+# ------------------------------------------------------------------ SLC cache exhaustion (opt-in)
+
+class _WriteRate:
+    """Bytes written to one whole disk per second, from /proc/diskstats (what the drive itself
+    receives, below encryption / filesystem)."""
+
+    def __init__(self, disk: str):
+        self.disk = disk
+        self.t0 = self.last_t = time.monotonic()
+        self.start = self.last = self._sectors()
+        self.rates: list[float] = []      # MB/s, one per poll
+        self.written: list[int] = []      # cumulative bytes at each poll
+
+    def _sectors(self) -> int:
+        try:
+            with open("/proc/diskstats") as f:
+                for line in f:
+                    p = line.split()
+                    if p[2] == self.disk:
+                        return int(p[9])   # sectors written (always 512 bytes)
+        except (OSError, IndexError, ValueError):
+            pass
+        return self.last if hasattr(self, "last") else 0
+
+    def tick(self) -> None:
+        now, cur = time.monotonic(), self._sectors()
+        dt = max(now - self.last_t, 1e-3)
+        self.rates.append((cur - self.last) * 512 / dt / 1e6)
+        self.written.append((cur - self.start) * 512)
+        self.last, self.last_t = cur, now
+
+
+class SlcDetector:
+    """Watch the write rate: remember the best 5 s median; once the rate stays below half of it for
+    `hold` seconds, the fast cache is used up. Pure logic, fed one sample per second (testable)."""
+
+    def __init__(self, warmup: int = 3, window: int = 5, hold: int = 10, ratio: float = 0.5):
+        self.warmup, self.window, self.hold, self.ratio = warmup, window, hold, ratio
+        self.peak = 0.0
+        self.below_since: int | None = None
+        self.drop_index: int | None = None
+
+    def feed(self, rates: list[float]) -> bool:
+        i = len(rates) - 1
+        if i < self.warmup + self.window:
+            return False
+        cur = median(rates[-self.window:])
+        if self.below_since is None or cur >= self.ratio * self.peak:
+            self.peak = max(self.peak, cur)
+        if cur < self.ratio * self.peak:
+            if self.below_since is None:
+                self.below_since = i - self.window // 2   # a median flips at the window's middle sample
+            if i - self.below_since >= self.hold:
+                self.drop_index = self.below_since
+                return True
+        else:
+            self.below_since = None
+        return False
+
+
+def _slc_test(ctx, target: dict, label: str, scratch: str, fio: str, stack: dict) -> None:
+    disk = (target.get("disks") or [label])[0]
+    model = target.get("model")
+    base = os.path.abspath(target["path"])
+    free = shutil.disk_usage(base).free
+    cap = min(int(target["slc_cap"]), max(0, free - (2 << 30)))
+    name = f"disk_{label}_slc"
+    title = f"Storage {label}{' (' + model + ')' if model else ''} SLC cache test (opt-in)"
+    if cap < (4 << 30):
+        ctx.skipped_phase(name, "disk", title, f"not enough free space for a meaningful test ({free >> 30} GiB free)")
+        return
+    testfile = os.path.join(scratch, "fio-slc-testfile")
+    with ctx.phase(name, "disk", title) as ph:
+        ph.extra["target"] = {**target, "path": base, "stack": stack}
+        ph.extra["job"] = "slc"
+        ph.extra["settings"] = {"cap_bytes": cap, "model": model, "fs": stack.get("fs"),
+                                "encrypted": stack.get("encrypted")}
+        meter, det = _WriteRate(disk), SlcDetector()
+
+        def poll() -> bool:
+            meter.tick()
+            return det.feed(meter.rates)
+        cmd = [fio, f"--name={name}", f"--filename={testfile}", "--rw=write", "--bs=1M", "--iodepth=16",
+               "--ioengine=libaio", "--direct=1", f"--size={cap}", "--group_reporting", "--output-format=json"]
+        r, stopped = ctx.watch(cmd, timeout=cap / 100e6 + 120, poll=poll, raw_name=f"{name}_fio", tool="fio")
+        meter.tick()
+        try:
+            os.remove(testfile)
+        except OSError:
+            pass
+        total = meter.written[-1] if meter.written else 0
+        rates = meter.rates
+        res = {"cap_bytes": cap, "written_bytes": total, "stopped_after_drop": stopped,
+               "rates_mbs": [round(x) for x in rates]}
+        ph.extra["slc"] = res
+        if not rates or total < (1 << 30):
+            ph.fail("fio", r.describe_failure() if not r.ok else "almost nothing was written")
+            return
+        ph.add("GB written", total / 1e9, "GB", "fio", "info",
+               why="total this test wrote to the drive (from the kernel's own counters)")
+        if stopped and det.drop_index is not None:
+            i = det.drop_index
+            in_cache = median(rates[det.warmup:i]) if i > det.warmup else det.peak
+            after = median(rates[i:]) if rates[i:] else None
+            res.update({"cache_bytes": meter.written[i], "in_cache_mbs": in_cache, "after_mbs": after})
+            ph.add("SLC cache size", meter.written[i] / 1e9, "GB", "fio", "info",
+                   why="data written before the speed fell below half of its peak; dynamic SLC caches "
+                       "shrink as the drive fills up, so this depends on free space")
+            ph.add("write speed in cache", in_cache, "MB/s", "fio")
+            ph.add("write speed after cache", after, "MB/s", "fio")
+        else:
+            ph.add("write speed (no drop seen)", median(rates[3:]) if len(rates) > 3 else median(rates), "MB/s", "fio")
+            ph.note(f"no drop within {total / 1e9:.0f} GB (limit {cap / 1e9:.0f} GB): the cache is larger, "
+                    "or this drive keeps its full speed")

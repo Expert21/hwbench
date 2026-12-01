@@ -45,7 +45,12 @@ def _finish(quantity: str, unit: str, sources: list[dict], threshold_pct: float,
     sources.sort(key=lambda s: s["rank"])
     ref = sources[0]
     impossible = []
-    if ceiling:
+    if ceiling and ceiling.get("assumed"):   # a guessed ceiling can't prove a number impossible
+        for s in sources:
+            if s["value"] > ceiling["value"] * 1.05:
+                s["note"] = (f"above the assumed {ceiling['value']:g} {unit} ceiling - the assumption is probably "
+                             "wrong for this hardware") + (f"; {s['note']}" if s.get("note") else "")
+    elif ceiling:
         for s in sources:
             if s["value"] > ceiling["value"] * 1.05:
                 s["impossible"] = True
@@ -88,29 +93,116 @@ def _finish(quantity: str, unit: str, sources: list[dict], threshold_pct: float,
 # ---------------------------------------------------------------- checks
 
 def memory_bandwidth(phases, samples, specs, plan):
+    """STREAM (mixed read+write) vs sysbench's read-only and write-only RAM rates. They measure different
+    mixes, so they aren't expected to match; a mixed copy has to land between write-only and read-only."""
     m = specs.get("memory", {})
     ceiling = None
     if m.get("theoretical_gbs"):
-        ceiling = {"value": m["theoretical_gbs"],
+        assumed = "assumed" in (m.get("channels_source") or "")
+        ceiling = {"value": m["theoretical_gbs"], "assumed": assumed,
                    "why": f"{m['configured_mts']:.0f} MT/s x 8 bytes x {m['channels']} channels = "
-                          f"{m['theoretical_gbs']:g} GB/s theoretical peak"}
+                          f"{m['theoretical_gbs']:g} GB/s theoretical peak"
+                          + (" (channel count assumed: dual-channel desktop)" if assumed else "")}
     elems = (plan.get("mem") or {}).get("stream_elements")
     stream_trust = "STREAM-style streams arrays much larger than the CPU caches" + \
         (f" ({elems * 8 / 2**20:.0f} MiB each)" if elems else "") + ", so it measures real DRAM traffic"
-    sb_note = "re-reads a small per-thread buffer, so it mostly measures CPU cache"
     srcs = []
     for k, rank in (("Triad", 1), ("Copy", 2)):
         v, ph = _find(phases, "STREAM-style", k)
         if v is not None:
-            srcs.append(_src("STREAM-style", k, v, rank, stream_trust, ph["name"], unit="GB/s"))
-    for k, rank in (("write bandwidth", 5), ("read bandwidth", 6)):
-        v, ph = _find(phases, "sysbench", k, phase="mem")
+            srcs.append(_src("STREAM-style", k, v, rank, stream_trust + "; reads and writes mixed",
+                             ph["name"], unit="GB/s"))
+    sb = {}
+    for oper, rank in (("read", 3), ("write", 4)):
+        v, ph = next(((v, ph) for t in _sweep_threads(phases)
+                      for v, ph in [_find(phases, "sysbench", f"RAM {oper} ({t})", phase="mem")] if v is not None),
+                     (None, None))
         if v is not None:
-            srcs.append(_src("sysbench", k, v, rank, "sysbench memory", ph["name"], note=sb_note, unit="GB/s"))
-    return _finish("Memory bandwidth", "GB/s", srcs, 35, ceiling,
-                   agree="STREAM-style Triad is the number to quote.",
-                   disagree="Quote the STREAM-style number for RAM bandwidth; sysbench memory is kept only "
-                            "for comparison.")
+            sb[oper] = v
+            srcs.append(_src("sysbench", f"RAM {oper}-only", v, rank,
+                             f"sysbench block-size sweep, all threads, working set far larger than L3; "
+                             f"{oper}s only", ph["name"], unit="GB/s"))
+    if not srcs:
+        return None
+    if not sb:   # runs before the sweep: old fixed-block sysbench numbers were cache, not RAM
+        for k, rank in (("write bandwidth", 5), ("read bandwidth", 6)):
+            v, ph = _find(phases, "sysbench", k, phase="mem")
+            if v is not None:
+                srcs.append(_src("sysbench", k, v, rank, "sysbench memory (fixed 1 MiB block, before 0.4.1)",
+                                 ph["name"], note="re-reads a small shared buffer, so it mostly measures CPU cache",
+                                 unit="GB/s"))
+        return _finish("Memory bandwidth", "GB/s", srcs, 35, ceiling,
+                       agree="STREAM-style Triad is the number to quote.",
+                       disagree="Quote the STREAM-style number for RAM bandwidth; sysbench memory is kept only "
+                                "for comparison.")
+    c = _finish("Memory bandwidth", "GB/s", srcs, 0, ceiling, comparable=False)
+    if not c:
+        return None
+    copy = next((s["value"] for s in srcs if s["tool"] == "STREAM-style" and s["metric"] == "Copy"), None)
+    lo, hi = sb.get("write"), sb.get("read")
+    if any(s["impossible"] for s in srcs):
+        c["severity"] = "warning"
+    elif copy and lo and hi:
+        if lo * 0.9 <= copy <= hi * 1.1:
+            c["verdict"] = (f"Consistent: STREAM Copy ({copy:g} GB/s, half reads, half writes) lies between "
+                            f"sysbench's write-only ({lo:g}) and read-only ({hi:g}) RAM rates, as it should. "
+                            "Quote STREAM Triad for typical mixed traffic, sysbench read-only for read-heavy "
+                            "work. Writes are slower because each written line is read first (write-allocate).")
+        else:
+            c["severity"] = "warning"
+            c["verdict"] = (f"Inconsistent: STREAM Copy ({copy:g} GB/s) should lie between sysbench's "
+                            f"write-only ({lo:g}) and read-only ({hi:g}) RAM rates but doesn't. Something else "
+                            "was using memory during one of them, or a working set was still partly cached; "
+                            "re-run before trusting either.")
+    else:
+        c["verdict"] = "Read-only, write-only and mixed rates measure different things; shown side by side."
+    return c
+
+
+def _sweep_threads(phases) -> list[str]:
+    """Labels of the sysbench sweep thread counts, most threads first."""
+    for ph in phases:
+        sw = (ph.get("extra") or {}).get("sysbench_sweep")
+        if ph["name"] == "mem" and sw:
+            ts = sorted((sw.get("points") or {}), key=int, reverse=True)
+            return ["1 thread" if t == "1" else f"{t} threads" for t in ts]
+    return []
+
+
+def cache_cliff(phases, samples, specs, plan):
+    """Where sysbench's read speed drops vs the cache sizes lscpu reports."""
+    from .memsweep import cliff_explanation, mib
+    ph = next((p for p in phases if p["name"] == "mem" and (p.get("extra") or {}).get("sysbench_sweep")), None)
+    if not ph:
+        return None
+    caches = ph["extra"]["sysbench_sweep"].get("caches") or {}
+    srcs = []
+    for t in _sweep_threads(phases):
+        v, _ = _find(phases, "sysbench", f"cache-to-RAM drop point ({t})", phase="mem")
+        if v is not None:
+            srcs.append(_src("sysbench", f"read drop, {t}", v, 1 if t != "1 thread" else 2,
+                             "measured: halfway point between in-cache and RAM read speed", ph["name"],
+                             note=cliff_explanation(int(v * 2**20), caches, int(t.split()[0])), unit="MiB"))
+    if not srcs or not caches.get("l3"):
+        return None
+    srcs.append(_src("lscpu", "L3 (shared)", caches["l3"] / 2**20, 5, "cache size the CPU reports", unit="MiB"))
+    if caches.get("l2_total"):
+        srcs.append(_src("lscpu", "L2 (all cores) + L3", (caches["l2_total"] + caches["l3"]) / 2**20, 6,
+                         "total on-chip data cache below RAM", unit="MiB"))
+    c = _finish("On-chip cache capacity (where RAM takes over)", "MiB", srcs, 0, comparable=False)
+    main = srcs[0]
+    far = main["value"] < caches["l3"] / 2**20 / 2
+    c["severity"] = "warning" if far else "info"
+    nthreads = int(main["metric"].split(", ")[1].split()[0])
+    step = ph["extra"]["sysbench_sweep"].get("step") or 2
+    c["verdict"] = (("With all " + str(nthreads) + " threads busy, r" if nthreads > 1 else "R") + f"ead speed falls to RAM speed once the data passes "
+                    f"~{mib(main['value'] * 2**20)}, {cliff_explanation(int(main['value'] * 2**20), caches, nthreads)}. "
+                    + (f"(Quick run: measured in x{step} steps, so the position is rough.) " if step > 2 else "")
+                    + ("That is much less than the L3 size: other programs may have been using the cache, "
+                       "or part of it is disabled - re-run on an idle system." if far else
+                       "Programs whose hot data fits under that size run at cache speed; past it they are "
+                       "limited by RAM bandwidth."))
+    return c
 
 
 def cpu_scaling(phases, samples, specs, plan):
@@ -385,7 +477,7 @@ def netem_window(phases, samples, specs, plan):
     return out
 
 
-CHECKS = (memory_bandwidth, cpu_scaling, cpu_clock_power, gpu_sensors, disk_vs_kernel, gpu_compute,
+CHECKS = (memory_bandwidth, cache_cliff, cpu_scaling, cpu_clock_power, gpu_sensors, disk_vs_kernel, gpu_compute,
           gpu_scores, network, network_counters, netem_window)
 
 
