@@ -26,12 +26,17 @@ def yellow(s): return _c("33", s)
 def cyan(s): return _c("36", s)
 
 
+def _clear_status() -> str:
+    """Prefix that wipes a live status line first, so a message never lands in the middle of one."""
+    return "\r\033[K" if sys.stdout.isatty() else ""
+
+
 def info(msg: str) -> None:
-    print(f"{cyan('::')} {msg}", flush=True)
+    print(f"{_clear_status()}{cyan('::')} {msg}", flush=True)
 
 
 def warn(msg: str) -> None:
-    print(f"{yellow('!!')} {msg}", flush=True)
+    print(f"{_clear_status()}{yellow('!!')} {msg}", flush=True)
 
 
 def error(msg: str) -> None:
@@ -53,6 +58,12 @@ def end_status_line() -> None:
 
 
 # ---------------------------------------------------------------- sysfs
+
+def slurp(path: str | Path) -> str:
+    """The whole file as text, closed again right away. Raises OSError like open() (for try blocks)."""
+    with open(path, errors="replace") as f:
+        return f.read()
+
 
 def read(path: str | Path, default: str | None = None) -> str | None:
     try:

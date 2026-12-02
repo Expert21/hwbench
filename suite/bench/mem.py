@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+from statistics import median
 
 from .. import cleanup
 from .. import memsweep as MS
 from .. import tools as T
 from ..util import run
-from .common import num
+from .. import stats
+from .common import num, repeats, mark_repeat
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "vendor", "stream_lite.c")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "sysbench-suite")
 
 
 FLAGS = ["-O3", "-march=native", "-fopenmp"]
+LIBS = ["-lm"]
 
 
 def _build_key(gcc: str) -> str:
@@ -24,7 +28,7 @@ def _build_key(gcc: str) -> str:
     h = hashlib.sha256()
     with open(SRC, "rb") as f:
         h.update(f.read())
-    h.update(" ".join(FLAGS).encode())
+    h.update(" ".join(FLAGS + LIBS).encode())
     for probe in ([gcc, "-dumpfullversion"], [gcc, "-march=native", "-Q", "--help=target"]):
         r = run(probe, timeout=30)
         h.update(r.stdout.encode() if r.ok else b"?")
@@ -56,7 +60,7 @@ def _stream_binary(ctx, ph) -> str | None:
     # partial file so an interrupted build doesn't leave junk behind
     tmp_out = f"{target}.partial-{os.getpid()}"
     cleanup.register_path(tmp_out)
-    r = run([gcc, *FLAGS, SRC, "-o", tmp_out], timeout=120)
+    r = run([gcc, *FLAGS, SRC, "-o", tmp_out, *LIBS], timeout=120)
     if not r.ok:
         ph.fail("STREAM-style", f"compile failed: {r.describe_failure()}")
         return None
@@ -73,6 +77,33 @@ def _stream_binary(ctx, ph) -> str | None:
     return target
 
 
+def parse_stream_line(kernel: str, text: str) -> tuple | None:
+    """'Copy: best [avg worst sd]' (MB/s) -> tuple of floats; older builds print only best."""
+    m = re.search(rf"^{kernel}:\s*([\d.]+)(?:\s+([\d.]+)\s+([\d.]+)\s+([\d.]+))?", text or "", re.M)
+    if not m:
+        return None
+    return tuple(float(g) for g in m.groups() if g is not None)
+
+
+def parse_sysbench_mem(text: str) -> float | None:
+    """sysbench memory output -> MiB/s."""
+    return num(r"\(([\d.]+) MiB/sec\)", text or "")
+
+
+def mibs_to_gbs(mibs: float) -> float:
+    """MiB/s (2^20 bytes) -> GB/s (10^9 bytes)."""
+    return round(mibs * 1.048576 / 1000, 3)
+
+
+def stream_spread(v: tuple, reps: int) -> dict | None:
+    """A stats.spread()-shaped dict (GB/s) from one run's best / avg / worst / sd (MB/s)."""
+    if len(v) < 4 or not v[1]:
+        return None
+    best, avg, worst, sd = (x / 1000 for x in v)
+    return {"n": reps - 1, "median": None, "mean": round(avg, 3), "sd": round(sd, 3),
+            "cv_pct": round(100 * sd / avg, 2), "min": round(worst, 3), "max": round(best, 3)}
+
+
 def _sweep(ctx, ph, sb: str, plan: dict) -> None:
     """sysbench memory over a range of block sizes (see suite/memsweep.py for why and what it shows)."""
     caches = plan.get("caches") or MS.cache_sizes({})
@@ -87,7 +118,7 @@ def _sweep(ctx, ph, sb: str, plan: dict) -> None:
                               "--memory-scope=local", f"--memory-oper={oper}", "--memory-access-mode=seq",
                               f"--threads={t}", f"--time={secs}", "run"],
                              timeout=secs + 60, raw_name="mem_sysbench_sweep")
-                mibs = num(r"\(([\d.]+) MiB/sec\)", r.stdout)
+                mibs = parse_sysbench_mem(r.stdout)
                 if mibs is None:
                     failed += 1
                     if failed == 1:
@@ -95,7 +126,7 @@ def _sweep(ctx, ph, sb: str, plan: dict) -> None:
                                 + (r.describe_failure() if not r.ok else "could not parse output"))
                     continue
                 points.setdefault(t, []).append({"block": block, "oper": oper,
-                                                 "gbs": round(mibs * 1.048576 / 1000, 3)})
+                                                 "gbs": mibs_to_gbs(mibs)})
     if failed > 1:
         ph.notes.append(f"sysbench: {failed} of the sweep points failed (first one shown above)")
     ph.extra["sysbench_sweep"] = {"points": points, "caches": caches, "secs": secs,
@@ -144,26 +175,58 @@ def run_mem(ctx) -> None:
             # arrays must dwarf the caches; 3 arrays x N doubles, keep under 1/3 of free RAM
             avail = 0
             try:
-                for line in open("/proc/meminfo"):
-                    if line.startswith("MemAvailable"):
-                        avail = int(line.split()[1]) * 1024
-            except OSError:
+                with open("/proc/meminfo") as f:
+                    for line in f:
+                        if line.startswith("MemAvailable"):
+                            avail = int(line.split()[1]) * 1024
+            except (OSError, ValueError):
                 pass
             elems = int(plan.get("stream_elements") or (80_000_000 if not ctx.args.quick else 40_000_000))
             while elems > 4_000_000 and elems * 8 * 3 > avail / 3:   # free RAM may have shrunk since planning
                 elems //= 2
+            # the size actually used is the setting: a shrunken run is never compared as if it were the same
+            ph.extra["settings"]["stream_elements"] = elems
             reps = int(plan.get("stream_reps") or (10 if not ctx.args.quick else 5))
-            r = ctx.exec([binary, str(elems), str(reps)], timeout=900, tool="gcc",
-                         env={"OMP_PROC_BIND": "spread", "OMP_PLACES": "cores"},
-                         raw_name="mem_stream")
+            n = repeats(ctx)
+            runs: dict[str, list[tuple]] = {}
+            for _ in range(n):
+                r = ctx.exec([binary, str(elems), str(reps)], timeout=900, tool="gcc",
+                             env={"OMP_PROC_BIND": "spread", "OMP_PLACES": "cores"},
+                             raw_name="mem_stream")
+                for k in ("Copy", "Scale", "Add", "Triad"):
+                    v = parse_stream_line(k, r.stdout)
+                    if v:
+                        runs.setdefault(k, []).append(v)
             got = False
-            for k in ("Copy", "Scale", "Add", "Triad"):
-                v = num(rf"{k}:\s*([\d.]+)", r.stdout)
-                if v is not None:
-                    ph.add(f"{k}", v / 1000, "GB/s", "STREAM-style", confidence="high",
-                           why=f"streams {elems * 8 / 2**20:.0f} MiB arrays, far larger than the CPU caches")
-                    got = True
+            for k, vs in runs.items():
+                if n > 1:
+                    best = median(v[0] for v in vs)
+                    sp = stats.spread([v[0] / 1000 for v in vs])
+                else:
+                    best, sp = vs[0][0], stream_spread(vs[0], reps)
+                ph.add(f"{k}", best / 1000, "GB/s", "STREAM-style", confidence="high", spread=sp,
+                       why=f"streams {elems * 8 / 2**20:.0f} MiB arrays, far larger than the CPU caches; "
+                           "best of the repetitions")
+                got = True
+            mark_repeat(ph, n)
             if not got:
                 ph.fail("STREAM-style", r.describe_failure() if not r.ok else "could not parse output")
             else:
                 ph.extra["stream_elements"] = elems
+
+
+def reparse(ph: dict, raw_dir: str, specs: dict, add) -> None:
+    """Rebuild a stored mem phase's sweep rows with the current analysis; set result confidence."""
+    if ph["name"] != "mem":
+        return
+    sweep = (ph.get("extra") or {}).get("sysbench_sweep")
+    if sweep:
+        ph["results"] = [r for r in ph["results"] if r["tool"] != "sysbench"]
+        add_sweep_results(lambda m, v, u, t, better="higher", **kw: add(ph, m, v, u, t, better, **kw), sweep)
+        # same order as a live run: the sweep's rows first, then STREAM
+        ph["results"].sort(key=lambda r: r["tool"] != "sysbench")
+    for r in ph["results"]:
+        if r["tool"] == "sysbench" and not sweep:
+            r["confidence"] = "low"   # pre-sweep runs: fixed 1 MiB shared block = CPU cache
+        elif r["tool"] == "STREAM-style":
+            r["confidence"] = "high"

@@ -1,0 +1,50 @@
+$ /usr/bin/glmark2-wayland --off-screen -s 2560x1440
+# exit=0 timed_out=False
+=======================================================
+    glmark2 2023.01
+=======================================================
+    OpenGL Information
+    GL_VENDOR:      AMD
+    GL_RENDERER:    AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)
+    GL_VERSION:     4.6 (Compatibility Profile) Mesa 26.2.5-arch1.1
+    Surface Config: buf=32 r=8 g=8 b=8 a=8 depth=32 stencil=0 samples=0
+    Surface Size:   2560x1440 windowed
+=======================================================
+[build] use-vbo=false: FPS: 12496 FrameTime: 0.080 ms
+[build] use-vbo=true: FPS: 23064 FrameTime: 0.043 ms
+[texture] texture-filter=nearest: FPS: 22964 FrameTime: 0.044 ms
+[texture] texture-filter=linear: FPS: 22829 FrameTime: 0.044 ms
+[texture] texture-filter=mipmap: FPS: 22913 FrameTime: 0.044 ms
+[shading] shading=gouraud: FPS: 21109 FrameTime: 0.047 ms
+[shading] shading=blinn-phong-inf: FPS: 20575 FrameTime: 0.049 ms
+[shading] shading=phong: FPS: 20297 FrameTime: 0.049 ms
+[shading] shading=cel: FPS: 20467 FrameTime: 0.049 ms
+[bump] bump-render=high-poly: FPS: 17370 FrameTime: 0.058 ms
+[bump] bump-render=normals: FPS: 23873 FrameTime: 0.042 ms
+[bump] bump-render=height: FPS: 23048 FrameTime: 0.043 ms
+[effect2d] kernel=0,1,0;1,-4,1;0,1,0;: FPS: 9785 FrameTime: 0.102 ms
+[effect2d] kernel=1,1,1,1,1;1,1,1,1,1;1,1,1,1,1;: FPS: 7759 FrameTime: 0.129 ms
+[pulsar] light=false:quads=5:texture=false: FPS: 14656 FrameTime: 0.068 ms
+[desktop] blur-radius=5:effect=blur:passes=1:separable=true:windows=4: FPS: 5193 FrameTime: 0.193 ms
+[desktop] effect=shadow:windows=4: FPS: 5552 FrameTime: 0.180 ms
+[buffer] columns=200:interleave=false:update-dispersion=0.9:update-fraction=0.5:update-method=map: FPS: 4301 FrameTime: 0.233 ms
+[buffer] columns=200:interleave=false:update-dispersion=0.9:update-fraction=0.5:update-method=subdata: FPS: 3073 FrameTime: 0.325 ms
+[buffer] columns=200:interleave=true:update-dispersion=0.9:update-fraction=0.5:update-method=map: FPS: 5342 FrameTime: 0.187 ms
+[ideas] speed=duration: FPS: 10792 FrameTime: 0.093 ms
+[jellyfish] <default>: FPS: 8065 FrameTime: 0.124 ms
+[terrain] <default>: FPS: 1857 FrameTime: 0.539 ms
+[shadow] <default>: FPS: 13604 FrameTime: 0.074 ms
+[refract] <default>: FPS: 4629 FrameTime: 0.216 ms
+[conditionals] fragment-steps=0:vertex-steps=0: FPS: 20222 FrameTime: 0.049 ms
+[conditionals] fragment-steps=5:vertex-steps=0: FPS: 19964 FrameTime: 0.050 ms
+[conditionals] fragment-steps=0:vertex-steps=5: FPS: 20060 FrameTime: 0.050 ms
+[function] fragment-complexity=low:fragment-steps=5: FPS: 20039 FrameTime: 0.050 ms
+[function] fragment-complexity=medium:fragment-steps=5: FPS: 19896 FrameTime: 0.050 ms
+[loop] fragment-loop=false:fragment-steps=5:vertex-steps=5: FPS: 19931 FrameTime: 0.050 ms
+[loop] fragment-steps=5:fragment-uniform=false:vertex-steps=5: FPS: 20010 FrameTime: 0.050 ms
+[loop] fragment-steps=5:fragment-uniform=true:vertex-steps=5: FPS: 19838 FrameTime: 0.050 ms
+=======================================================
+                                  glmark2 Score: 15319 
+=======================================================
+
+

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import math
 
-from .md import hardware_rows, friendly_col, _fmt, _delta, STEP_ICON
+from .md import (hardware_rows, friendly_col, _fmt, _delta, STEP_ICON, UNITS_LEGEND, spread_txt, usual_txt,
+                 previous_text, phase_compare_notes, finding_details, telemetry_line, CONFIDENCE_HELP)
+from .. import preflight as PRE
 from ..plan import summary_rows
 from .. import memsweep as MS
 
@@ -80,19 +83,19 @@ details summary{cursor:pointer;color:var(--text-secondary)}
 <div class="card verdict">__VERDICT__</div>
 
 <h2>Throttling &amp; findings</h2>
-<div class="card"><table><thead><tr><th style="width:130px">Severity</th><th style="width:90px">Component</th><th>Finding</th></tr></thead>
-<tbody>__FINDINGS__</tbody></table></div>
+<div class="card"><table><thead><tr><th style="width:130px">Severity</th><th style="width:90px">Component</th><th>Finding</th><th style="width:100px">Confidence</th></tr></thead>
+<tbody>__FINDINGS__</tbody></table><p class="note">__CONFHELP__</p></div>
 
 <h2>Hardware</h2>
 <div class="card"><table><tbody>__HARDWARE__</tbody></table></div>
-
+__PREFLIGHT__
 <h2>Sensors over time</h2>
 <p class="note">Shaded bands mark each benchmark phase. Dashed lines are hardware limits. Red markers show where throttling was detected. Hover a chart to read the exact values.</p>
 <div class="grid2" id="charts"></div>
 
 <h2>Benchmark results</h2>
 <div class="card"><table><thead><tr><th>Phase</th><th>Tool</th><th>Metric</th><th style="text-align:right">Result</th><th style="text-align:right">vs last run</th></tr></thead>
-<tbody>__RESULTS__</tbody></table>__PREV__</div>
+<tbody>__RESULTS__</tbody></table>__PREV__<p class="note">__UNITS__</p></div>
 
 __NETSTEPS__
 <h2>Cross-checks</h2>
@@ -314,6 +317,20 @@ def _memsweep_html(data: dict) -> str:
             f"{''.join(rows)}</tbody></table></details></div>")
 
 
+def _spread_title(r: dict) -> str:
+    sp = r.get("spread") or {}
+    return (f"spread over {sp.get('n')} values: min {_fmt(sp.get('min'))}, max {_fmt(sp.get('max'))}"
+            + (f"; from the {sp['source']}" if sp.get("source") else ""))
+
+
+def _preflight_html(data: dict) -> str:
+    lines = PRE.summary_lines((data.get("specs") or {}).get("preflight"))
+    if not lines:
+        return ""
+    return ("<h2>Before the run</h2><div class='card'><ul style='margin:0;padding-left:18px'>"
+            + "".join(f"<li class='note'>{_e(x)}</li>" for x in lines) + "</ul></div>")
+
+
 def render(data: dict, samples: list[dict]) -> str:
     meta = data["meta"]
     title = f"System benchmark — {meta.get('hostname')}"
@@ -329,14 +346,19 @@ def render(data: dict, samples: list[dict]) -> str:
         role, icon, label = SEV.get(f["severity"], SEV["info"])
         frows.append(f'<tr><td><span class="badge"><span class="dot" style="background:var(--{role})"></span>'
                      f'{icon} {label}</span></td><td>{_e(f["component"])}</td>'
-                     f'<td><b>{_e(f["title"])}</b><br><span class="note">{_e(f["detail"])}</span></td></tr>')
+                     f'<td><b>{_e(f["title"])}</b><br><span class="note">{_e(f["detail"])}</span>'
+                     + (f'<details><summary>Evidence</summary><ul>'
+                        + "".join(f"<li class='note'><b>{_e(k)}:</b> {_e(v)}</li>" for k, v in finding_details(f))
+                        + '</ul></details>' if finding_details(f) else '')
+                     + f'</td><td class="note">{_e(f.get("confidence", ""))}</td></tr>')
     if not frows:
-        frows.append('<tr><td colspan="3" class="note">No findings.</td></tr>')
+        frows.append('<tr><td colspan="4" class="note">No findings.</td></tr>')
 
     hw = "".join(f"<tr><th style='width:180px'>{_e(k)}</th><td>{_e(v)}</td></tr>"
                  for k, v in hardware_rows(data.get("specs", {})))
 
     cmp = data.get("comparison", {})
+    hist = data.get("history") or {}
     rrows = []
     for ph in data.get("phases", []):
         if not ph["results"]:
@@ -344,21 +366,23 @@ def render(data: dict, samples: list[dict]) -> str:
                          f"{' — ' + _e('; '.join(ph['notes'])) if ph['notes'] else ''}</td></tr>")
             continue
         for i, r in enumerate(ph["results"]):
-            d = cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")
+            key = f"{ph['name']}|{r['tool']}|{r['metric']}"
+            d = cmp.get(key)
             delta = _delta(d, r["better"])
             cls = "up" if delta.startswith("▲") else "down" if delta.startswith("▼") else ""
             low = " <span class='note'>(low confidence)</span>" if r.get("confidence") == "low" else ""
+            sp = spread_txt(r)
+            sp_html = f" <span class='note' title='{_e(_spread_title(r))}'>{_e(sp.strip())}</span>" if sp else ""
+            usual = usual_txt(hist.get(key))
+            usual_html = f"<br><span class='note'>{_e(usual)}</span>" if usual else ""
             rrows.append(f"<tr><td>{_e(ph['title']) if i == 0 else ''}</td><td>{_e(r['tool'])}</td>"
-                         f"<td>{_e(r['metric'])}{low}</td><td class='num'>{_e(_fmt(r['value']))} {_e(r['unit'])}</td>"
-                         f"<td class='num {cls}'>{_e(delta)}</td></tr>")
+                         f"<td>{_e(r['metric'])}{low}</td><td class='num'>{_e(_fmt(r['value']))} {_e(r['unit'])}"
+                         f"{sp_html}</td><td class='num {cls}'>{_e(delta)}{usual_html}</td></tr>")
         for n in ph["notes"]:
             rrows.append(f"<tr><td></td><td colspan='4' class='note'>{_e(n)}</td></tr>")
-        why = next((d["changed"] for r in ph["results"]
-                    if (d := cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")) and d.get("changed")), None)
-        if why:
+        for why in phase_compare_notes(ph, cmp):
             rrows.append(f"<tr><td></td><td colspan='4' class='note'>vs last run: {_e(why)}</td></tr>")
-    prev = (f"<p class='note'>Compared with the previous run from {_e(data['previous_run'])}.</p>"
-            if data.get("previous_run") else "")
+    prev = f"<p class='note'>{_e(previous_text(data))}</p>" if previous_text(data) else ""
 
     titles = {p["name"]: p["title"] for p in data.get("phases", [])}
     gpu_names = data.get("thresholds", {}).get("gpu_names", {})
@@ -419,7 +443,7 @@ def render(data: dict, samples: list[dict]) -> str:
     js = {
         "samples": slim,
         "phases": [{"name": p["name"], "short": _short(p["name"]), "t_start": p["t_start"],
-                    "t_end": p["t_end"]} for p in data.get("phases", []) if p["status"] != "skipped"],
+                    "t_end": p["t_end"]} for p in data.get("phases", []) if p["status"] not in ("skipped", "unsupported", "pending")],
         "phaseTitles": {**titles, "-": "between phases", "setup": "setup"},
         "markers": [{"t": f["t"], "component": f["component"]} for f in data.get("findings", [])
                     if f["severity"] == "throttling" and f.get("t") is not None],
@@ -439,12 +463,18 @@ def render(data: dict, samples: list[dict]) -> str:
             net_html += (f"<h2>Network test steps</h2><p class='note'>{_e(ph['title'])}: each part of the test on "
                          "its own, lowest layer first.</p><div class='card'><table><thead><tr><th>#</th><th>Step"
                          f"</th><th>Result</th><th>Evidence</th></tr></thead><tbody>{rows}</tbody></table></div>")
-    out = TEMPLATE
-    for k, v in {"__TITLE__": _e(title), "__SUBTITLE__": _e(sub), "__VERDICT__": verdict,
-                 "__FINDINGS__": "".join(frows), "__HARDWARE__": hw, "__RESULTS__": "".join(rrows),
+    # one pass over the template, so report text that happens to contain "__RESULTS__" etc. is never
+    # treated as a placeholder
+    parts = {"__TITLE__": _e(title), "__SUBTITLE__": _e(sub), "__VERDICT__": verdict,
+                 "__FINDINGS__": "".join(frows), "__HARDWARE__": hw,
+                 "__PREFLIGHT__": _preflight_html(data), "__UNITS__": _e(UNITS_LEGEND), "__RESULTS__": "".join(rrows),
                  "__PREV__": prev, "__STATS__": "".join(stat_html), "__TOOLS__": trows,
                  "__CROSS__": "".join(cross) or "<div class='card note'>No overlapping measurements.</div>",
                  "__COVERAGE__": cov, "__PLAN__": plan_html, "__NETSTEPS__": net_html,
-                 "__MEMSWEEP__": _memsweep_html(data)}.items():
-        out = out.replace(k, v)
-    return out.replace("__DATA__", payload)
+                 "__MEMSWEEP__": _memsweep_html(data),
+                 "__CONFHELP__": _e(f"Confidence: {CONFIDENCE_HELP}."
+                                    + (f" Diagnostic rules v{meta['rules_version']}." if meta.get("rules_version") else "")
+                                    + (f" {telemetry_line(meta.get('telemetry'))}" if telemetry_line(meta.get("telemetry"))
+                                       else "")),
+                 "__DATA__": payload}
+    return re.sub(r"__[A-Z]+__", lambda m: parts.get(m.group(0), m.group(0)), TEMPLATE)

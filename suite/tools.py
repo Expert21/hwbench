@@ -47,6 +47,8 @@ class Tool:
     path: str | None = None
     version: str | None = None
     note: str = ""
+    real_path: str | None = None
+    risks: list = field(default_factory=list)   # why the executable could be swapped by someone else
 
     @property
     def available(self) -> bool:
@@ -57,7 +59,8 @@ class Tool:
             "tool": self.key, "pool": self.pool, "component": self.component,
             "purpose": self.purpose, "package": self.package, "source": self.source,
             "status": self.status, "path": self.path, "version": self.version,
-            "needs_root": self.needs_root, "note": self.note,
+            "needs_root": self.needs_root, "note": self.note, "real_path": self.real_path,
+            "risks": self.risks,
         }
 
 
@@ -145,6 +148,8 @@ def build_registry() -> list[Tool]:
         Tool("gravitymark", ["GravityMark.x64", "GravityMark", "gravitymark"], None, OPTIONAL, "gpu",
              "cross-platform GPU score", source=AUR, resolve=_resolve_gravitymark,
              aur_candidates=["gravitymark", "gravitymark-bin"], url="https://gravitymark.tellusim.com/"),
+        Tool("filefrag", ["filefrag"], "e2fsprogs", OPTIONAL, "disk",
+             "checks how the fio test file landed on disk (e.g. compressed extents on btrfs)"),
         Tool("iperf3", ["iperf3"], "iperf3", OPTIONAL, "net",
              "TCP/UDP throughput: loopback stack test always, a real server with --iperf HOST"),
         Tool("ethtool", ["ethtool"], "ethtool", OPTIONAL, "net",
@@ -196,6 +201,38 @@ def _search(tool: Tool) -> str | None:
     return None
 
 
+def path_env_risks(path_env: str | None = None) -> list[str]:
+    """PATH entries that make "which binary runs" depend on the current directory."""
+    entries = (os.environ.get("PATH", "") if path_env is None else path_env).split(os.pathsep)
+    out = []
+    for e in entries:
+        if e == "":
+            out.append("PATH has an empty entry (means the current directory)")
+        elif not os.path.isabs(e):
+            out.append(f"PATH entry '{e}' is relative (depends on the current directory)")
+    return out
+
+
+def exec_risks(path: str) -> list[str]:
+    """Why an executable (or the directory holding it) could be replaced by someone other than you or
+    root: another owner, or write permission for others / a group you don't own."""
+    out = []
+    real = os.path.realpath(path)
+    me, groups = os.getuid(), {os.getgid()}
+    for p in (real, os.path.dirname(real)):
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        if st.st_uid not in (0, me):
+            out.append(f"{p} is owned by another user (uid {st.st_uid})")
+        if st.st_mode & 0o002 and not (os.path.isdir(p) and st.st_mode & 0o1000 and p != real):
+            out.append(f"{p} is writable by everyone")
+        elif st.st_mode & 0o020 and st.st_gid not in groups | {0}:
+            out.append(f"{p} is writable by group {st.st_gid}")
+    return out
+
+
 def _pkg_version(path: str) -> str | None:
     r = run(["pacman", "-Qo", path], timeout=5)
     if r.ok and " is owned by " in r.stdout:
@@ -207,7 +244,7 @@ def detect(tools: list[Tool], hw: Hardware, components: set[str],
            overrides: dict[str, str], iperf_host: str | None) -> None:
     """Set .status/.path/.version on each tool. Read-only."""
     for t in tools:
-        t.path, t.version, t.note = None, None, ""
+        t.path, t.version, t.note, t.real_path, t.risks = None, None, "", None, []
         if t.hardware is not None:
             present, why = t.hardware(hw)
             if not present:
@@ -221,6 +258,8 @@ def detect(tools: list[Tool], hw: Hardware, components: set[str],
         path = _find_binary(t, overrides)
         if path:
             t.status, t.path = FOUND, path
+            t.real_path = os.path.realpath(path)
+            t.risks = exec_risks(path)
             t.version = _pkg_version(path) or ("--tool-path" if t.key in overrides else None)
         else:
             t.status = MISSING
@@ -249,4 +288,9 @@ def print_table(tools: list[Tool]) -> None:
             if t.status == MISSING:
                 detail = f"pkg: {t.package}" if t.package else f"AUR/manual ({t.url})"
             print(f"{pool:<18} {t.key:<14} {st} {t.component:<9} {dim(detail)}")
+    for r in path_env_risks():
+        print(yellow(f"warning: {r}"))
+    for t in tools:
+        for r in t.risks if t.status == FOUND else []:
+            print(yellow(f"warning: {t.key} ({t.path}): {r}; check it before trusting its results"))
     print()

@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..util import human_bytes
 from ..plan import summary_rows
 from .. import memsweep as MS
+from .. import preflight as PRE
 
 ICON = {"throttling": "✖ THROTTLING", "warning": "⚠ warning", "info": "ℹ info", "ok": "✓ ok"}
 
@@ -37,6 +38,91 @@ def _delta(d: dict | None, better: str) -> str:
     good = pct > 0 if better == "higher" else pct < 0
     mark = "▲" if good else "▼"
     return f"{mark} {pct:+.1f}%" if abs(pct) >= 1 else f"{pct:+.1f}%"
+
+
+CONFIDENCE_HELP = ("confirmed = two independent signals agree, or read directly; probable = one strong signal; "
+                   "possible = one signal, cause guessed; inconclusive = the signals contradict each other")
+
+
+def _ev_val(v) -> str:
+    if isinstance(v, float):
+        return f"{v:g}" if abs(v) >= 100 or v == int(v) else f"{v:.2f}".rstrip("0").rstrip(".")
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{k}: {_ev_val(x)}" for k, x in v.items()) + "}"
+    if isinstance(v, list):
+        return ", ".join(_ev_val(x) for x in v)
+    return str(v)
+
+
+def telemetry_line(tel: dict | None) -> str | None:
+    """One line on how complete the sensor log was and what measuring cost."""
+    if not tel or not tel.get("samples"):
+        return None
+    parts = [f"{tel['samples']} sensor samples every {tel.get('interval_s')} s"
+             + (f", {tel['gaps']} late" if tel.get("gaps") else ", none late")]
+    if tel.get("sampler_cpu_pct") is not None:
+        parts.append(f"sampler {tel['sampler_cpu_pct']:.2f}% of one core")
+    rw = tel.get("report_writes") or {}
+    if rw.get("writes"):
+        parts.append(f"{rw['writes']} live report writes, avg {rw['avg_ms']} ms")
+    if tel.get("implausible"):
+        parts.append(f"{sum(v['count'] for v in tel['implausible'].values())} impossible readings discarded")
+    return "Telemetry: " + "; ".join(parts) + "."
+
+
+def finding_details(f: dict) -> list[tuple[str, str]]:
+    """(label, text) lines shown under a finding: what was measured, what it means, the evidence and
+    the explanations that were considered. Old reports without these fields give []."""
+    out = []
+    if f.get("observation") and f.get("explanation"):
+        out.append(("Measured", f["observation"]))
+        out.append(("Likely cause", f["explanation"]))
+    if f.get("evidence"):
+        out.append(("Evidence", ", ".join(f"{k} {_ev_val(v)}" for k, v in f["evidence"].items())))
+    if f.get("alternatives"):
+        out.append(("Other explanations", "; ".join(f["alternatives"])))
+    if f.get("rule"):
+        out.append(("Rule", f["rule"]))
+    return out
+
+
+UNITS_LEGEND = ("Units: MB, GB = 10^6, 10^9 bytes; MiB, GiB = 2^20, 2^30 bytes; Mbit/s, Gbit/s = 10^6, 10^9 bits/s. "
+                "± is the spread (coefficient of variation) of the per-second or per-repetition values; "
+                "'usual' is the range over your last comparable runs.")
+
+
+def spread_txt(r: dict) -> str:
+    """' ±0.3%' for a result with a measured spread."""
+    sp = r.get("spread") or {}
+    return f" ±{sp['cv_pct']:.1f}%" if sp.get("cv_pct") is not None else ""
+
+
+def usual_txt(h: dict | None) -> str:
+    return f"usual {_fmt(h['min'])}–{_fmt(h['max'])} ({h['n']} runs)" if h else ""
+
+
+def previous_text(data: dict) -> str | None:
+    """The 'Compared with ...' line above the results table."""
+    per = data.get("previous_runs") or {}
+    if not per:
+        return f"Compared with the previous run from {data['previous_run']}." if data.get("previous_run") else None
+    titles = {p["name"]: p.get("title") or p["name"] for p in data.get("phases", [])}
+    by_run: dict[str, list[str]] = {}
+    for name, when in per.items():
+        by_run.setdefault(when or "?", []).append(titles.get(name, name))
+    return ("Each phase is compared with the newest earlier run that used the same settings: " +
+            "; ".join(f"{when} ({', '.join(ts)})" for when, ts in sorted(by_run.items(), reverse=True)) + ".")
+
+
+def phase_compare_notes(ph: dict, cmp: dict) -> list[str]:
+    """Phase-level 'vs last run' lines: settings changed, started warmer / colder."""
+    out = []
+    for field in ("changed", "start"):
+        v = next((d[field] for r in ph["results"]
+                  if (d := cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")) and d.get(field)), None)
+        if v:
+            out.append(v)
+    return out
 
 
 def friendly_col(col: str, gpu_names: dict) -> str:
@@ -114,7 +200,7 @@ def hardware_rows(specs: dict) -> list[tuple[str, str]]:
         rows.append((f"Disk {d.get('name')}", line))
     for n in specs.get("network") or []:
         kind = "Wi-Fi" if n.get("wireless") else "Ethernet"
-        link = (f"link {n['speed_mbps']} Mb/s" if n.get("speed_mbps") else n.get("state") or "?")
+        link = (f"link {n['speed_mbps']} Mbit/s" if n.get("speed_mbps") else n.get("state") or "?")
         rows.append((f"Network {n['name']}", f"{n.get('model') or kind} — {kind}, driver {n.get('driver')}, {link}"))
     return rows
 
@@ -127,6 +213,10 @@ def render(data: dict) -> str:
     L.append(f"**Started:** {meta.get('started')}  ")
     L.append(f"**Mode:** {'quick' if meta.get('quick') else 'full'}  ")
     L.append(f"**Status:** {meta.get('status')}" + (f" (finished {meta['finished']})" if meta.get("finished") else ""))
+    tl = telemetry_line(meta.get("telemetry"))
+    if tl:
+        L.append("")
+        L.append(f"*{tl}*")
     L.append("")
     if data.get("verdict"):
         L.append(f"> **{data['verdict']}**")
@@ -135,11 +225,15 @@ def render(data: dict) -> str:
     if data.get("findings"):
         L.append("## Throttling & findings")
         L.append("")
-        L.append("| | Component | Finding | Details |")
-        L.append("|---|---|---|---|")
+        L.append("| | Component | Finding | Confidence | Details |")
+        L.append("|---|---|---|---|---|")
         for f in data["findings"]:
+            more = "".join(f"<br>*{k}:* {v}" for k, v in finding_details(f))
             L.append(f"| {ICON.get(f['severity'], f['severity'])} | {f['component']} | {f['title']} | "
-                     f"{f['detail'].replace('|', '/')} |")
+                     f"{f.get('confidence', '')} | {(f['detail'] + more).replace('|', '/')} |")
+        L.append("")
+        L.append(f"Confidence: {CONFIDENCE_HELP}." + (f" Diagnostic rules v{meta['rules_version']}."
+                                                     if meta.get("rules_version") else ""))
         L.append("")
 
     L.append("## Hardware")
@@ -148,14 +242,23 @@ def render(data: dict) -> str:
     L.append("|---|---|")
     for k, v in hardware_rows(data.get("specs", {})):
         L.append(f"| {k} | {v.replace('|', '/')} |")
+    pre = PRE.summary_lines((data.get("specs") or {}).get("preflight"))
+    if pre:
+        L.append("")
+        L.append("## Before the run")
+        L.append("")
+        L.extend(f"- {line}" for line in pre)
     L.append("")
 
     L.append("## Benchmark results")
     L.append("")
     cmp = data.get("comparison", {})
-    if data.get("previous_run"):
-        L.append(f"Compared with the previous run from {data['previous_run']}.")
+    if previous_text(data):
+        L.append(previous_text(data))
         L.append("")
+    L.append(UNITS_LEGEND)
+    L.append("")
+    hist = data.get("history") or {}
     L.append("| Phase | Status | Tool | Metric | Result | vs last run |")
     L.append("|---|---|---|---|---|---|")
     for ph in data.get("phases", []):
@@ -165,13 +268,13 @@ def render(data: dict) -> str:
         for i, r in enumerate(ph["results"]):
             d = cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")
             low = " ⚠ low confidence" if r.get("confidence") == "low" else ""
+            vs = " · ".join(x for x in (_delta(d, r["better"]),
+                                        usual_txt(hist.get(f"{ph['name']}|{r['tool']}|{r['metric']}"))) if x)
             L.append(f"| {ph['title'] if i == 0 else ''} | {ph['status'] if i == 0 else ''} | {r['tool']} | "
-                     f"{r['metric']}{low} | {_fmt(r['value'])} {r['unit']} | {_delta(d, r['better'])} |")
+                     f"{r['metric']}{low} | {_fmt(r['value'])} {r['unit']}{spread_txt(r)} | {vs} |")
         for n in ph["notes"]:
             L.append(f"| | | | note | {n.replace('|', '/')[:200]} | |")
-        why = next((d["changed"] for r in ph["results"]
-                    if (d := cmp.get(f"{ph['name']}|{r['tool']}|{r['metric']}")) and d.get("changed")), None)
-        if why:
+        for why in phase_compare_notes(ph, cmp):
             L.append(f"| | | | vs last run | {why.replace('|', '/')} | |")
     L.append("")
 

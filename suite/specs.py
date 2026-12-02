@@ -10,7 +10,7 @@ import re
 
 from . import tools as T
 from .hw import Hardware, pcie_link
-from .util import read, read_int, run
+from .util import read, read_int, run, slurp
 
 
 def _sudo_ok() -> bool:
@@ -80,7 +80,7 @@ def cpu_info(tools: list[T.Tool]) -> dict:
 def memory_info(tools: list[T.Tool], sudo: bool) -> dict:
     mem = {}
     try:
-        for line in open("/proc/meminfo"):
+        for line in slurp("/proc/meminfo").splitlines():
             k, v = line.split(":", 1)
             if k in ("MemTotal", "MemAvailable", "SwapTotal"):
                 mem[k] = int(v.split()[0]) * 1024
@@ -126,6 +126,8 @@ _CHAN = [
     re.compile(r"(?:^|[\s_-])([A-Z])\d(?:$|[\s_-])", re.I),  # "A1", "CPU0_B2"
 ]
 _SOCKET = re.compile(r"(?:CPU|SOCKET|\bP)[\s_-]*(\d+)", re.I)   # "CPU1_DIMM_A1", "P0 CHANNEL A"
+# Intel desktops: "Controller0-ChannelA-DIMM0" and "Controller1-ChannelA-DIMM0" are two different channels
+_CONTROLLER = re.compile(r"(?:CONTROLLER|\bMC|\bIMC)[\s_-]*(\d+)", re.I)
 
 
 def memory_channels(sticks: list[dict]) -> int | None:
@@ -137,8 +139,8 @@ def memory_channels(sticks: list[dict]) -> int | None:
         chan = next((m.group(1).upper() for rx in _CHAN for m in [rx.search(names)] if m), None)
         if not chan:
             return None
-        sock = _SOCKET.search(names)
-        seen.add((sock.group(1) if sock else "0", chan))
+        sock, ctl = _SOCKET.search(names), _CONTROLLER.search(names)
+        seen.add((sock.group(1) if sock else "0", ctl.group(1) if ctl else "0", chan))
     return len(seen) or None
 
 
@@ -335,7 +337,7 @@ def storage_info(hw: Hardware, tools: list[T.Tool], sudo: bool) -> dict:
 def system_info() -> dict:
     osr = {}
     try:
-        for line in open("/etc/os-release"):
+        for line in slurp("/etc/os-release").splitlines():
             if "=" in line:
                 k, v = line.rstrip().split("=", 1)
                 osr[k] = v.strip('"')
@@ -343,7 +345,7 @@ def system_info() -> dict:
         pass
     dmi = "/sys/class/dmi/id"
     try:
-        up = float(open("/proc/uptime").read().split()[0])
+        up = float(slurp("/proc/uptime").split()[0])
     except (OSError, ValueError):
         up = None
     u = os.uname()
@@ -379,7 +381,7 @@ def network_info() -> list[dict]:
         r = run(["lspci", "-s", n["pci"]], timeout=5)
         model = r.stdout.strip().split(": ", 1)[-1] if r.ok and r.stdout.strip() else None
         try:
-            sp = int(open(f"/sys/class/net/{n['name']}/speed").read())
+            sp = int(slurp(f"/sys/class/net/{n['name']}/speed"))
         except (OSError, ValueError):
             sp = None
         out.append({**n, "model": model, "speed_mbps": sp if sp and sp > 0 else None})

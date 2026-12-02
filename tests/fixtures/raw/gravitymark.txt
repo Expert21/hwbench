@@ -1,0 +1,58 @@
+$ /opt/gravitymark/bin/GravityMark.x64 -vk -benchmark 1 -close 1 -count 1 -fullscreen 0 -width 2560 -height 1440 -temporal 1 -fps 0 -info 0 -sensors 0
+# exit=0 timed_out=False
+M:      0 us: ../data.zip: 313 files
+M:   1.40 ms: Temporal antialiasing
+M:   1.41 ms: No Render Statistics
+M:   3.98 ms: Build Date: Jun 20 2025
+M:   4.00 ms: Build Info: version=20250429; linux; x64; release; vk=1; gl=45; gles=32; cu=1; fusion
+M:   4.00 ms: Build Version: 1.89
+M: 116.76 ms: Name: Micro-Star International Co., Ltd. B650 GAMING PLUS WIFI (MS-7E26) MS-7E26
+M: 116.78 ms: System: Omarchy
+M: 116.79 ms: Kernel: Linux 7.2.15-4-omarchy x86_64
+M: 116.79 ms: Memory: 30.25 GB
+M: 116.80 ms: Uptime: 1 day 2:03
+M: 116.81 ms: CPU: AMD Ryzen 7 9700X 8-Core Processor
+M: 116.81 ms: GPU 0: [AMD/ATI] Granite Ridge [Radeon 610M] (rev c5)
+M: 116.82 ms: Device: VEN_1002&DEV_13C0&SUBSYS_7E261462
+M: 116.82 ms: Memory: 512.00 MB
+M: 116.82 ms: GPU 1: [AMD/ATI] Navi 32 [Radeon RX 7700 XT / 7800 XT] (rev c8)
+M: 116.83 ms: Device: VEN_1002&DEV_747E&SUBSYS_78011EAE
+M: 116.83 ms: Memory: 15.98 GB
+M: 117.09 ms: Desktop: 5120x1440 1.0
+M: 117.11 ms: Screen 0: 2560x1440 0 0 HDMI-A-1
+M: 117.11 ms: Screen 1: 2560x1440 2560 0 DP-3
+M: 117.13 ms: Creating 2560x1440 Vulkan Window
+M: 225.09 ms: Using Fetch Mode
+M: 250.77 ms: Device: AMD Radeon RX 7800 XT (RADV NAVI32)
+M: 250.81 ms: Vendor: AMD
+M: 250.81 ms: Version: 26.2.5
+M: 250.82 ms: DeviceID: 0x747e
+M: 250.89 ms: Group Memory: 64.00 KB
+M: 250.89 ms: Video Memory: 15.98 GB
+M: 250.89 ms: Max Uniform Size: 4.00 GB
+M: 250.90 ms: Max Storage Size: 4.00 GB
+M: 250.90 ms: Creating SceneManager
+M: 294.61 ms: Creating RenderManager
+M: 338.58 ms: Rasterization Mode
+M: 338.61 ms: Creating Scene
+M: 861.91 ms: Creating 200,000 Asteroids
+M: 910.50 ms: Updating Scene
+M: 993.20 ms: GravityMark 1.89 Vulkan is Ready in 1.0 s
+M: 993.23 ms: Starting 2560x1440 Vulkan Benchmark
+M: 993.24 ms: Close when finished
+M: 993.24 ms: Count: 1
+M: 994.06 ms: Resizing 2560x1440 frame
+M:  2:48.006: Benchmark Finished
+M:  2:48.006: AMD Radeon RX 7800 XT (RADV NAVI32)
+M:  2:48.006: API: Vulkan
+M:  2:48.006: Platform: Linux
+M:  2:48.006: Resolution: 2560x1440
+M:  2:48.006: Antialiasing: Temporal
+M:  2:48.006: Asteroids: 200,000
+M:  2:48.006: Score: 41800
+M:  2:48.006: Time: 167.0 s
+M:  2:48.006: FPS: 250.3
+M:  2:48.025: Clearing Scene
+M:  2:48.178: GravityMark 1.89 Done
+
+

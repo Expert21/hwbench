@@ -1,0 +1,22 @@
+$ ss -tinH state established ( dport = :51185 )
+# exit=0 timed_out=False
+0      0      127.0.0.1:38836 127.0.0.1:51185
+	 bbr wscale:10,10 rto:201 rtt:0.018/0.011 ato:40 mss:32768 pmtu:65535 rcvmss:536 advmss:65483 cwnd:13 bytes_sent:165 bytes_acked:166 bytes_received:4 segs_out:7 segs_in:7 data_segs_out:3 data_segs_in:4 bbr:(bw:87381328120bps,mrtt:0.003,pacing_gain:2.88672,cwnd_gain:2.88672) send 189326222222bps lastsnd:7501 lastrcv:7501 lastack:7501 pacing_rate 340250598768bps delivery_rate 87381333328bps delivered:4 app_limited rcv_space:65495 rcv_ssthresh:65495 minrtt:0.003 snd_wnd:65536 rcv_wnd:65536
+0      163840 127.0.0.1:38852 127.0.0.1:51185
+	 bbr wscale:10,10 rto:201 rtt:0.012/0 mss:65483 pmtu:65535 rcvmss:536 advmss:65483 cwnd:14 ssthresh:8 bytes_sent:135507607589 bytes_acked:135507476518 segs_out:3101070 segs_in:1650946 data_segs_out:3101068 bbr:(bw:224513129472bps,mrtt:0.001,pacing_gain:1.25,cwnd_gain:2) send 611174666667bps lastrcv:7528 pacing_rate 277834997720bps delivery_rate 224513142856bps delivered:3101066 app_limited busy:7528ms unacked:3 rcv_space:65495 rcv_ssthresh:65495 minrtt:0.001 snd_wnd:1197056 rcv_wnd:65536
+
+
+$ ss -tinH state established ( dport = :51185 )
+# exit=0 timed_out=False
+0      0       127.0.0.1:40242 127.0.0.1:51185
+	 bbr wscale:10,10 rto:201 rtt:0.013/0.008 ato:40 mss:32768 pmtu:65535 rcvmss:536 advmss:65483 cwnd:13 bytes_sent:165 bytes_acked:166 bytes_received:4 segs_out:7 segs_in:7 data_segs_out:3 data_segs_in:4 bbr:(bw:87381328120bps,mrtt:0.003,pacing_gain:2.88672,cwnd_gain:2.88672) send 262144000000bps lastsnd:7501 lastrcv:7500 lastack:7500 pacing_rate 467844590032bps delivery_rate 87381333328bps delivered:4 app_limited rcv_space:65495 rcv_ssthresh:65495 minrtt:0.003 snd_wnd:65536 rcv_wnd:65536                                                                                                                      
+0      131072  127.0.0.1:40246 127.0.0.1:51185
+	 bbr wscale:10,10 rto:201 rtt:0.016/0.004 mss:65483 pmtu:65535 rcvmss:536 advmss:65483 cwnd:12 ssthresh:8 bytes_sent:119358226363 bytes_acked:119358095292 segs_out:2719636 segs_in:1357387 data_segs_out:2719634 bbr:(bw:196449000000bps,mrtt:0.001,pacing_gain:1.25,cwnd_gain:2) send 392898000000bps lastrcv:7508 pacing_rate 324140850000bps delivery_rate 196449000000bps delivered:2719632 app_limited busy:7500ms rwnd_limited:4ms(0.1%) unacked:3 rcv_space:65495 rcv_ssthresh:65495 notsent:106 minrtt:0.001 snd_wnd:2107392 rcv_wnd:65536                                                                              
+0      2295509 127.0.0.1:40260 127.0.0.1:51185
+	 bbr wscale:10,10 rto:201 rtt:0.016/0.001 mss:65483 pmtu:65535 rcvmss:536 advmss:65483 cwnd:22 ssthresh:18 bytes_sent:120275664350 bytes_retrans:130966 bytes_acked:120274812966 segs_out:2738781 segs_in:1333346 data_segs_out:2738779 bbr:(bw:224513129472bps,mrtt:0.001,pacing_gain:1.25,cwnd_gain:2) send 720313000000bps lastrcv:7511 pacing_rate 185223331816bps delivery_rate 196449000000bps delivered:2738768 app_limited busy:7503ms rwnd_limited:6ms(0.1%) unacked:12 retrans:0/2 dsack_dups:2 reordering:5 reord_seen:1 rcv_space:65495 rcv_ssthresh:65495 notsent:3470599 minrtt:0.001 snd_wnd:1852416 rcv_wnd:65536
+0      262038  127.0.0.1:40272 127.0.0.1:51185
+	 bbr wscale:10,10 rto:201 rtt:0.011/0 mss:65483 pmtu:65535 rcvmss:536 advmss:65483 cwnd:14 ssthresh:8 bytes_sent:121644646437 bytes_acked:121644646332 segs_out:2773232 segs_in:1393613 data_segs_out:2773230 bbr:(bw:224513129472bps,mrtt:0.001,pacing_gain:1.25,cwnd_gain:2) send 666736000000bps lastrcv:7521 pacing_rate 243105637496bps delivery_rate 224513142856bps delivered:2773230 app_limited busy:7517ms rwnd_limited:1ms(0.0%) unacked:1 rcv_space:65495 rcv_ssthresh:65495 minrtt:0.001 snd_wnd:2782208 rcv_wnd:65536                                                                                              
+0      196608  127.0.0.1:40286 127.0.0.1:51185
+	 bbr wscale:10,10 rto:201 rtt:0.012/0.001 mss:65483 pmtu:65535 rcvmss:536 advmss:65483 cwnd:14 ssthresh:8 bytes_sent:119935729701 bytes_acked:119935598630 segs_out:2731242 segs_in:1332601 data_segs_out:2731240 bbr:(bw:196449000000bps,mrtt:0.001,pacing_gain:1.25,cwnd_gain:2) send 611174666667bps lastsnd:1 lastrcv:7527 lastack:1 pacing_rate 194484510000bps delivery_rate 196449000000bps delivered:2731238 app_limited busy:7518ms rwnd_limited:2ms(0.0%) unacked:3 rcv_space:65495 rcv_ssthresh:65495 minrtt:0.001 snd_wnd:2627584 rcv_wnd:65536                                                                      
+
+

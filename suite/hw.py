@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .util import read, read_int
+from .util import read, read_int, slurp
 
 VENDORS = {"0x1002": "AMD", "0x10de": "NVIDIA", "0x8086": "Intel"}
 
@@ -96,7 +96,7 @@ def _amdgpu_marketing_name(device_id: str, revision: str | None) -> str | None:
     rev = (revision or "").lower().removeprefix("0x")
     for path in AMDGPU_IDS:
         try:
-            for line in open(path):
+            for line in slurp(path).splitlines():
                 parts = [x.strip() for x in line.split(",", 2)]
                 if len(parts) == 3 and parts[0].lower() == dev and parts[1].lower() == rev:
                     return parts[2]
@@ -340,7 +340,7 @@ def writable_mounts_per_disk(prefer: list[str] | None = None) -> dict[str, dict]
     out: dict[str, dict] = {}
     rejected: dict[str, str] = {}
     try:
-        lines = open("/proc/mounts").read().splitlines()
+        lines = slurp("/proc/mounts").splitlines()
     except OSError:
         return {}
     seen_paths = set()
@@ -421,7 +421,8 @@ def storage_stack(path: str) -> dict:
             continue
         seen.add(d)
         try:
-            uuid = open(f"/sys/class/block/{d}/dm/uuid").read().strip()
+            with open(f"/sys/class/block/{d}/dm/uuid") as f:
+                uuid = f.read().strip()
         except OSError:
             uuid = ""
         if uuid.startswith("CRYPT-"):

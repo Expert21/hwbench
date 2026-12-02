@@ -1,0 +1,9 @@
+$ ping -c 50 -i 0.2 -q -I enp14s0 192.0.2.3
+# exit=0 timed_out=False
+PING 192.0.2.3 (192.0.2.3) from 192.0.2.2 enp14s0: 56(84) bytes of data.
+
+--- 192.0.2.3 ping statistics ---
+50 packets transmitted, 50 received, 0% packet loss, time 10186ms
+rtt min/avg/max/mdev = 0.500/0.639/0.876/0.080 ms
+
+

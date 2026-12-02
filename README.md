@@ -13,6 +13,7 @@ python3 hwbench.py --iperf 192.168.1.10          # also test against a server (r
 python3 hwbench.py --no-disruptive               # never run tests that can disrupt connectivity
 python3 hwbench.py --disk-path /mnt/games        # benchmark only this drive
 python3 hwbench.py --allow-drive /mnt/games --slc-test   # agree in advance: extra drive + SLC cache test
+python3 hwbench.py --only cpu --repeat 3         # run the short tests 3 times, report the median
 python3 hwbench.py --reanalyse results/<run>      # rebuild findings / cross-checks / reports of an old run
 python3 hwbench.py --tool-path furmark=/opt/FurMark2/furmark
 ```
@@ -38,7 +39,7 @@ Python 3 standard library only. Version history and the road to 1.0 are in [CHAN
 
 After the questions at the start (installs, consent for extra drives and for tests that can disrupt connectivity or add SSD wear, sudo), nothing needs input: there are no dashboards, score boxes or windows to click.
 - **GravityMark:** the AUR `gravitymark` command opens a web dashboard (`Browser.x64` on localhost). The script runs the real `GravityMark.x64` directly, with `-close 1`, and never starts the dashboard.
-- **FurMark:** runs with `--no-score-box`. Its `--furmark-vram-test-gb` and `--disable-traces` options crash FurMark 2.11 on Linux, so they're not used.
+- **FurMark:** runs fullscreen with `--no-score-box`. A window gets whatever size the window manager tiles it to (on Hyprland it was 1261x688 in one run and 1261x1390 in the next, for the same 2560x1440 request), and FurMark's FPS scales with the pixel count. The size FurMark reports is recorded, so runs at different sizes are never compared. It covers your screen for the sustained GPU test (5 min). Its `--furmark-vram-test-gb` and `--disable-traces` options crash FurMark 2.11 on Linux, so they're not used.
 - **Root monitors:** turbostat runs through `sudo -n` in the script's own terminal session, because sudo's cached password is tied to the terminal.
 
 Before benchmarking, `suite/plan.py` picks each tool's options from the detected hardware. Every choice and its reason are listed in the report's **Run plan** section.
@@ -50,7 +51,36 @@ Before benchmarking, `suite/plan.py` picks each tool's options from the detected
 | Storage | the `--disk-path` drive, plus **each other drive you agree to** at the start; file 2x RAM (max 16 GiB, trimmed to free space); writes are **size-bound**: one sequential pass + 4 GiB of random 4K writes (~21 GB per drive); reads 30 s each; opt-in SLC cache test | one drive, 1 GiB file, 8 GiB sequential + 1 GiB random |
 | Network, local (always) | adapters (ethtool / iw), TCP and queueing settings, router ping + ARP (50 pings), loopback iperf3 TCP 1 + 4 streams and UDP flood (15 s each), error/drop/retransmit counters before vs after; with consent: latency emulation at 20 / 50 ms and the NIC self-test | 10 pings, TCP 1 stream 5 s, no UDP, latency 20 ms only |
 | Network, server (with `--iperf HOST`) | ping latency/jitter/loss (30 pings); iperf3 upload + download with 1 and 4 streams, 30 s each; checked against the link's TCP maximum; NIC byte and kernel retransmit counters cross-checked against iperf3 | 10 pings, 1 stream, 10 s |
-| GPU | vkmark + glmark2 at the monitor's native size; GravityMark in every renderer the GPU supports (Vulkan, compute, mesh shader, ray tracing, OpenGL); clpeak on the graphics card only, through Vulkan and OpenCL (fp32/fp16/fp64/mixed/int8/matrix, VRAM + PCIe bandwidth; clpeak 1.x and 3.x both supported, rusticl auto-enabled); FurMark at native size for 300 s | 720p, Vulkan only, 60 s |
+| GPU | vkmark + glmark2 at the monitor's native size; GravityMark in every renderer the GPU supports (Vulkan, compute, mesh shader, ray tracing, OpenGL); clpeak on the graphics card only, through Vulkan and OpenCL (fp32/fp16/fp64/mixed/int8/matrix, VRAM + PCIe bandwidth; clpeak 1.x and 3.x both supported, rusticl auto-enabled); FurMark fullscreen for 300 s | 720p, Vulkan only, 60 s |
+
+## How results are measured
+
+- **Pre-flight check (5 s, read-only, before anything is written).** It measures background CPU, drive and GPU
+  activity, lists the busiest processes, and reads the power settings (governor, EPP, boost, frequency caps,
+  power profile), CPU vulnerability mitigations and memory state. A busy or power-saving PC is warned about
+  and noted in the report's **Before the run** section; the run never waits or stops for it.
+- **Order: short tests first, sustained tests last.**
+  idle → CPU single/multi → memory → storage → GPU graphics/compute → network → *cool down* → CPU sustained →
+  *cool down* → GPU sustained → cooldown. No short test inherits the heat of a 5-minute stress test.
+- **Cool-down gate.** Before each sustained test the script waits until the CPU (and GPU) are back within 3 °C of
+  the idle baseline, at most 180 s (60 s quick). If it isn't reached, the report says how warm it started.
+- **Start temperatures** are recorded for every phase. If a phase started more than 8 °C warmer or colder than last
+  time, the comparison says so.
+- **Spread (±).** Results show their spread (coefficient of variation) from data the run already collects:
+  sysbench's per-second rate (second 1 left out as warm-up), stress-ng's 10 s chunks, the drive's per-second
+  rate from kernel diskstats (first 2 s left out), STREAM's repetitions. A spread above 5% marks the result
+  *low confidence*. Sustained tests and drive writes are exempt, because a falling rate is what they measure.
+- **Your usual range.** With at least 3 earlier comparable runs (same mode, same recorded settings; up to the last
+  5), each result shows its usual range, and a result more than 2% outside it gets an info finding.
+- **`--repeat N`** (1-5, default 1) runs the short tests (sysbench CPU, 7-Zip, y-cruncher, STREAM, fio reads,
+  clpeak) N times and reports the median. Across four full runs on the test PC almost every result repeated
+  within 0.5%, so the default is 1. A repeated run is only compared with runs using the same N.
+- **Warm-up:** fio reads skip their first 2 s (`--ramp_time`); STREAM skips its first repetition.
+- **Extent check:** after the sequential write, `filefrag` shows how the test file landed on disk. On btrfs with
+  compression, compressed extents would mean fio measured the compressor; the result would then be marked
+  low confidence. (On the test PC's `compress=zstd:3` home drive, fio's random data was stored uncompressed.)
+- **CPU pinning is not used:** single-thread sysbench already repeats within 0.1% without it.
+- **Units:** MB, GB = 10^6, 10^9 bytes; MiB, GiB = 2^20, 2^30 bytes; Mbit/s = 10^6 bits/s. Each report repeats this.
 
 ## Cross-checks: which number to trust
 
@@ -83,7 +113,7 @@ Results can't overwrite each other:
 | File | When |
 |---|---|
 | `report.md`, `report.json` | rewritten in the background after every phase, so you can `watch cat` them during a run |
-| `samples.csv` | one row per second: every temperature, clock, power, load and disk counter |
+| `samples.csv` | one row per second: every temperature, clock, power, load and disk counter. An empty cell means "not available" (never zero). `dt` is the time since the previous row; `mixed` = 1 marks the row whose interval spans two phases, which the analysis leaves out |
 | `raw/` | the raw output of every tool |
 | `report.html` | built at the end and opened automatically: charts, findings, results, and comparison with your last run |
 
@@ -107,7 +137,25 @@ For each sustained-load phase, the script compares the first ~15 s against the h
   - drive temperature reaching its throttle threshold;
   - write speed collapsing. This is told apart from SLC cache exhaustion by temperature;
   - with the opt-in SLC test: the size of the fast write cache, and the speed before and after it.
-- **System:** swapping during a phase, and a busy system during the idle baseline.
+- **System:** swapping during a phase, a busy system during the idle baseline, the pre-flight warnings, and a
+  sustained test that started before the PC had cooled back to idle.
+- **Telemetry:** late sensor samples, impossible readings (a 400 °C sensor glitch, a counter that went
+  backwards: both are left blank, counted and reported, never used) and the sampler's own CPU use.
+
+### What a finding tells you
+
+A finding separates what was **measured** from what it most likely **means**, and says how sure it is:
+
+| Confidence | Meaning |
+|---|---|
+| confirmed | two independent signals agree (clock drop *and* temperature at the limit), or a setting was read directly |
+| probable | one strong signal with a well-known cause (write speed fell on a cool drive: the SLC cache) |
+| possible | one signal; the cause is a guess (clocks fell, temperature fine, power not measured) |
+| inconclusive | the signals contradict each other (clocks "fell" but stress-ng's work rate held); both are listed |
+
+Each finding also lists its **evidence** (values, thresholds, times), the **other explanations** considered and
+why each was ruled out or left open, and the **rule** that produced it. `meta.rules_version` in `report.json`
+records which version of the rules analysed a run; `--reanalyse` re-runs the current rules on an old run.
 
 ## Writing to drives: what's asked, and how much is written
 
@@ -133,9 +181,40 @@ All scratch files go in temporary directories that are removed on exit, includin
 System changes are reverted the same way, before anything else: the `tc netem` delay on `lo` is removed right
 after each latency test, again at exit, and a final check makes sure no netem qdisc is left on `lo`.
 
+If a run can't clean up, because it was killed with SIGKILL, ran out of memory or the power went, the next run
+finds what it left and cleans it up after the prompts:
+- a run folder whose report still says `running` is marked `killed` and re-analysed;
+- scratch folders are deleted. Only folders carrying hwbench's `.hwbench-owner` marker are touched;
+- leftover tool processes are stopped. They're recognised by the `HWBENCH_RUN` tag in their environment, or, for
+  root monitors, by their exact `sudo -n turbostat` command line;
+- a leftover latency delay on `lo` is removed if you say yes. It's recognised by its fixed handle `8b7e:`.
+  Without a terminal you get the command to remove it instead.
+
+`python3 hwbench.py --leftovers` only lists these and writes nothing (exit 1 if it found any).
+
+**One run at a time.** Two runs would measure each other, so a second one exits straight away and names the
+first one's PID. The lock is an abstract Unix socket: it writes nothing to disk and is released however the run
+ends. Closing the terminal (SIGHUP) stops a run like Ctrl+C does, and the rest of its output goes to
+`console.log` in the run folder. If the free space where the reports go is below what the run needs, the run
+exits before writing anything; a full run needs about 60 MB, mostly the GPU monitor log.
+
 Kept: `results/`, any packages installed, and the compiled STREAM-style binary in `~/.cache/sysbench-suite/`.
 That binary is rebuilt when the source, compiler flags, compiler version or CPU change, and it's only run if
 you own it and nobody else can write to it.
+
+## Running the tests
+
+```bash
+python3 -m unittest discover -s tests          # ~2 s, no hardware or root needed
+UPDATE_GOLDEN=1 python3 -m unittest discover -s tests   # accept an intended change in report output
+```
+
+The tests use recorded output from real runs (`tests/fixtures/`, scrubbed of hostname, IPs and MAC addresses by
+`tests/fixtures/make_fixtures.py`). They cover every parser (including truncated and garbage input), the
+diagnostic rules on synthetic telemetry (normal, degraded, ambiguous, contradictory, missing sensors), sampler
+integrity, reports from every earlier version, live-vs-reanalysis equivalence, golden Markdown reports, process
+cleanup on timeout and Ctrl+C, and the security checks. GitHub Actions runs them on Python 3.11 and 3.14 for every
+push (`.github/workflows/tests.yml`).
 
 ## Notes
 
@@ -145,9 +224,13 @@ you own it and nobody else can write to it.
 
 ## Comparing with earlier runs
 
-Each report compares results with the previous completed run (same mode, quick or full). Phases record the settings
-that change their numbers (resolution, test length, STREAM size, fio file size, filesystem). When those differ, or
-the older run didn't record them, the result shows `≠ settings` with the reason instead of a misleading percentage.
+Each phase is compared with the newest earlier completed run (same mode, quick or full) in which that phase ran
+with the same settings, so a one-off `--repeat 2` run doesn't block comparisons for the next normal run. When
+phases were compared with different runs, the report lists which run each one used. Phases record the settings
+that change their numbers (resolution, the size each GPU tool actually rendered at, test length, STREAM size, fio
+file size, filesystem, drive model, `--repeat`). When no earlier run matches, or the older run didn't record them, the result
+shows `≠ settings` with the reason instead of a misleading percentage. With 3 or more comparable earlier runs the
+usual range is shown too (see [How results are measured](#how-results-are-measured)).
 
 ## Network: local by default, a server only if you name one
 

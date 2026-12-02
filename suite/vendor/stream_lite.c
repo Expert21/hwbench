@@ -7,12 +7,15 @@
  * as "STREAM-style", not as official STREAM results.
  *
  * Usage: stream_lite <elements_per_array> <repetitions>
- * Prints:  Copy: <MB/s>\nScale: <MB/s>\nAdd: <MB/s>\nTriad: <MB/s>
- * (best of N repetitions, MB = 10^6 bytes, as in STREAM)
+ * Prints:  <Kernel>: <best> <avg> <worst> <sd>   (all MB/s, one line per kernel)
+ * best of N repetitions as in STREAM, then the average, slowest and standard deviation of the
+ * per-repetition rates; repetition 0 (first touch, warm-up) is left out of all of them.
+ * MB = 10^6 bytes. Parsers that read only the first number get "best", as before.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <float.h>
+#include <math.h>
 #include <omp.h>
 
 static double now(void) { return omp_get_wtime(); }
@@ -31,38 +34,47 @@ int main(int argc, char **argv) {
     for (long j = 0; j < n; j++) { a[j] = 1.0; b[j] = 2.0; c[j] = 0.0; }
 
     const double scalar = 3.0;
-    double best[4] = {DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX};
+    const double bytes[4] = {2.0 * sizeof(double) * n, 2.0 * sizeof(double) * n,
+                             3.0 * sizeof(double) * n, 3.0 * sizeof(double) * n};
+    double best[4] = {DBL_MAX, DBL_MAX, DBL_MAX, DBL_MAX}, worst[4] = {0, 0, 0, 0};
+    double rsum[4] = {0, 0, 0, 0}, rsq[4] = {0, 0, 0, 0};
+#define TALLY(i) do { if (k) { if (t < best[i]) best[i] = t; if (t > worst[i]) worst[i] = t; \
+        double r = bytes[i] / t / 1e6; rsum[i] += r; rsq[i] += r * r; } } while (0)
     for (int k = 0; k < reps; k++) {
         double t;
         t = now();
         #pragma omp parallel for schedule(static)
         for (long j = 0; j < n; j++) c[j] = a[j];
-        t = now() - t; if (k && t < best[0]) best[0] = t;
+        t = now() - t; TALLY(0);
 
         t = now();
         #pragma omp parallel for schedule(static)
         for (long j = 0; j < n; j++) b[j] = scalar * c[j];
-        t = now() - t; if (k && t < best[1]) best[1] = t;
+        t = now() - t; TALLY(1);
 
         t = now();
         #pragma omp parallel for schedule(static)
         for (long j = 0; j < n; j++) c[j] = a[j] + b[j];
-        t = now() - t; if (k && t < best[2]) best[2] = t;
+        t = now() - t; TALLY(2);
 
         t = now();
         #pragma omp parallel for schedule(static)
         for (long j = 0; j < n; j++) a[j] = b[j] + scalar * c[j];
-        t = now() - t; if (k && t < best[3]) best[3] = t;
+        t = now() - t; TALLY(3);
     }
 
     /* checksum so the compiler cannot drop the work */
     double sum = 0;
     for (long j = 0; j < n; j += 4096) sum += a[j] + b[j] + c[j];
 
-    const double bytes[4] = {2.0 * sizeof(double) * n, 2.0 * sizeof(double) * n,
-                             3.0 * sizeof(double) * n, 3.0 * sizeof(double) * n};
     const char *names[4] = {"Copy", "Scale", "Add", "Triad"};
-    for (int i = 0; i < 4; i++) printf("%s: %.1f\n", names[i], bytes[i] / best[i] / 1e6);
+    const int m = reps - 1;
+    for (int i = 0; i < 4; i++) {
+        double avg = rsum[i] / m, var = rsq[i] / m - avg * avg;
+        printf("%s: %.1f %.1f %.1f %.1f\n", names[i], bytes[i] / best[i] / 1e6, avg,
+               bytes[i] / worst[i] / 1e6, var > 0 ? sqrt(var) : 0.0);
+    }
+    printf("Reps: %d\n", m);
     printf("Threads: %d\nChecksum: %g\n", omp_get_max_threads(), sum);
     free(a); free(b); free(c);
     return 0;

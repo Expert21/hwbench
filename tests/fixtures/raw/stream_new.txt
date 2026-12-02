@@ -1,0 +1,22 @@
+$ /home/user/.cache/sysbench-suite/stream_lite-1c826c2914d90ab7 40000000 5
+# exit=0 timed_out=False
+Copy: 34492.9 34222.2 33729.4 301.1
+Scale: 34200.2 33259.0 31346.7 1145.0
+Add: 38348.3 38231.6 38129.6 99.6
+Triad: 38521.3 37884.4 37386.8 501.1
+Reps: 4
+Threads: 16
+Checksum: 1.08769e+10
+
+
+$ /home/user/.cache/sysbench-suite/stream_lite-1c826c2914d90ab7 40000000 5
+# exit=0 timed_out=False
+Copy: 34473.8 33335.7 30449.2 1670.6
+Scale: 34249.7 32220.4 30361.6 1390.4
+Add: 38155.2 37771.3 36792.0 566.7
+Triad: 38671.5 37905.4 36562.4 801.9
+Reps: 4
+Threads: 16
+Checksum: 1.08769e+10
+
+

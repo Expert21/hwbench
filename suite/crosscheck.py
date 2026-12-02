@@ -24,7 +24,8 @@ def _find(phases, tool: str, metric: str, phase: str | None = None, component: s
 
 
 def _rows(samples, name):
-    return [r for r in samples if r.get("phase") == name]
+    """A phase's samples without the boundary rows that span two phases (same rule as throttle.py)."""
+    return [r for r in samples if r.get("phase") == name and not r.get("mixed")]
 
 
 def _vals(rows, col):
@@ -407,7 +408,7 @@ def network(phases, samples, specs, plan):
                          "TCP payload actually delivered", ph["name"],
                          f"{100 * r['value'] / rt['tcp_max_mbps']:.0f}% of the TCP maximum", "Mbit/s"))
     ceiling = {"value": rt["tcp_max_mbps"],
-               "why": f"{rt['link_mbps']} Mb/s link on {rt.get('iface')} minus Ethernet/IP/TCP overhead"}
+               "why": f"{rt['link_mbps']} Mbit/s link on {rt.get('iface')} minus Ethernet/IP/TCP overhead"}
     return _finish("Network throughput vs link", "Mbit/s", srcs, 0, ceiling, comparable=False,
                    agree="Upload, download and stream counts measure different things, so they aren't "
                          "compared with each other; each is shown against the link's TCP maximum.")
@@ -497,7 +498,16 @@ def analyse(phases: list[dict], samples: list[dict], specs: dict, plan: dict) ->
 
 
 def as_findings(checks: list[dict]) -> list[dict]:
-    """Disagreements also show up in the findings list, so they aren't missed."""
-    return [{"component": "Cross-check", "severity": "warning", "title": f"Tools disagree: {c['quantity']}",
-             "detail": c["verdict"], "phase": None, "t": None}
-            for c in checks if c.get("severity") == "warning"]
+    """Disagreements also show up in the findings list, so they aren't missed. The full comparison (every
+    source with why it is trusted) is in the Cross-checks section; the finding keeps just the numbers."""
+    out = []
+    for c in checks:
+        if c.get("severity") != "warning":
+            continue
+        unit = c.get("unit") or ""
+        ev = {f"{s['tool']} {s['metric']}": f"{s['value']:g} {s.get('unit') or unit}".strip()
+              + (" (impossible)" if s.get("impossible") else "") for s in c.get("sources") or []}
+        out.append({"component": "Cross-check", "severity": "warning", "title": f"Tools disagree: {c['quantity']}",
+                    "detail": c["verdict"], "phase": None, "t": None, "rule": "crosscheck.disagreement",
+                    "confidence": "confirmed", "evidence": ev or None})
+    return out

@@ -1,0 +1,29 @@
+$ /usr/bin/vkmark -s 2560x1440
+# exit=0 timed_out=False
+=======================================================
+    vkmark 2025.01
+=======================================================
+    Vendor ID:      0x1002
+    Device ID:      0x747E
+    Device Name:    AMD Radeon RX 7800 XT (RADV NAVI32)
+    Driver Version: 109060101
+    Device UUID:    8a3638bbd69bf0da55f851ca5942d7fc
+=======================================================
+[vertex] device-local=true: FPS: 53060 FrameTime: 0.019 ms
+[vertex] device-local=false: FPS: 28288 FrameTime: 0.035 ms
+[texture] anisotropy=0: FPS: 49145 FrameTime: 0.020 ms
+[texture] anisotropy=16: FPS: 48512 FrameTime: 0.021 ms
+[shading] shading=gouraud: FPS: 47921 FrameTime: 0.021 ms
+[shading] shading=blinn-phong-inf: FPS: 47402 FrameTime: 0.021 ms
+[shading] shading=phong: FPS: 45217 FrameTime: 0.022 ms
+[shading] shading=cel: FPS: 45432 FrameTime: 0.022 ms
+[effect2d] kernel=edge: FPS: 23323 FrameTime: 0.043 ms
+[effect2d] kernel=blur: FPS: 9389 FrameTime: 0.107 ms
+[desktop] <default>: FPS: 28807 FrameTime: 0.035 ms
+[cube] <default>: FPS: 55320 FrameTime: 0.018 ms
+[clear] <default>: FPS: 61725 FrameTime: 0.016 ms
+=======================================================
+                                   vkmark Score: 41810
+=======================================================
+
+

@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from . import cleanup
+from . import stats
 from .util import CmdResult, status_line, end_status_line, info, warn, dim, green, yellow, red
 
 
@@ -21,7 +22,9 @@ class Phase:
     name: str
     component: str
     title: str
-    status: str = "running"         # running | ok | partial | failed | skipped | interrupted
+    # pending (planned, not started; live reports only) | running | ok | partial | failed |
+    # skipped (left out by choice or circumstance) | unsupported (hardware / tool can't) | interrupted
+    status: str = "running"
     t_start: float = 0.0
     t_end: float | None = None
     results: list[dict] = field(default_factory=list)
@@ -32,9 +35,15 @@ class Phase:
     _failures: int = 0
 
     def add(self, metric: str, value, unit: str, tool: str, better: str = "higher",
-            confidence: str | None = None, why: str | None = None) -> None:
+            confidence: str | None = None, why: str | None = None, spread: dict | None = None,
+            flag_unstable: bool = True) -> None:
+        """spread: from stats.spread(); above UNSTABLE_CV the result is marked low confidence, unless
+        flag_unstable is False (sustained tests, where a falling rate is the thing being measured)."""
         if value is None:
             return
+        if flag_unstable and stats.unstable(spread):
+            confidence = "low"
+            why = (why + "; " if why else "") + f"unstable: CV {spread['cv_pct']:.1f}% over {spread['n']} samples"
         # never let a second result silently replace / shadow an earlier one
         base, n = metric, 2
         while any(r["tool"] == tool and r["metric"] == metric for r in self.results):
@@ -47,7 +56,23 @@ class Phase:
             r["confidence"] = confidence
         if why:
             r["why"] = why
+        if spread:
+            r["spread"] = spread
         self.results.append(r)
+
+    def set_spread(self, metric: str, tool: str, spread: dict | None, flag_unstable: bool = True,
+                   source: str | None = None) -> None:
+        """Attach a spread to a result added earlier (when the data only exists after the phase)."""
+        r = next((r for r in self.results if r["tool"] == tool and r["metric"] == metric), None)
+        if not r or not spread:
+            return
+        if source:
+            spread = {**spread, "source": source}
+        r["spread"] = spread
+        if flag_unstable and stats.unstable(spread):
+            r["confidence"] = "low"
+            r["why"] = (r["why"] + "; " if r.get("why") else "") + \
+                f"unstable: CV {spread['cv_pct']:.1f}% over {spread['n']} samples"
 
     def note(self, msg: str) -> None:
         self.notes.append(msg)
@@ -76,6 +101,8 @@ class Context:
         self.raw_dir = raw_dir
         self.phases: list[Phase] = []
         self.sudo = False
+        self.sudo_why = None
+        self.activity: str | None = None   # what the current phase is doing right now (live status line only)
         self.interrupted = False
         self._on_change = on_change
         self._status_stop = threading.Event()
@@ -121,10 +148,22 @@ class Context:
         return quick if self.args.quick else full
 
     # ------------------------------------------------------------ phases
+    def doing(self, what: str | None) -> None:
+        """Name the step a long phase is on, for the live status line (phases with several sub-tests)."""
+        self.activity = what
+
     @contextmanager
     def phase(self, name: str, component: str, title: str):
+        self.activity = None
         name = self._unique_name(name)
         ph = Phase(name, component, title, t_start=self.sampler.now())
+        # temperatures at the start, so a phase that started warm is never compared silently with a cold one
+        latest = dict(self.sampler.latest or {})
+        temps = {k: latest[k] for k in latest
+                 if (k in ("cpu_temp", "gpu0_edge") or k.endswith("_temp") and k.startswith("nvme"))
+                 and isinstance(latest[k], (int, float))}
+        if temps:
+            ph.extra["start_temps"] = temps
         self.phases.append(ph)
         self._current = ph
         self.sampler.set_phase(name)
@@ -161,9 +200,10 @@ class Context:
             ph.t_end = self.sampler.now()
             self.sampler.set_phase("-")
             self._current = None
+            self.activity = None
             end_status_line()
             mark = {"ok": green("ok"), "partial": yellow("partial"), "failed": red("failed"),
-                    "skipped": dim("skipped"), "interrupted": red("interrupted")}.get(ph.status, ph.status)
+                    "skipped": dim("skipped"), "unsupported": dim("unsupported"), "interrupted": red("interrupted")}.get(ph.status, ph.status)
             summary = ", ".join(f"{r['tool']} {r['metric']}={r['value']:g} {r['unit']}"
                                 for r in ph.results[:4])
             print(f"   -> {mark} {dim(summary)}", flush=True)
@@ -178,12 +218,13 @@ class Context:
             warn(f"phase name {base!r} already used; recording as {name!r}")
         return name
 
-    def skipped_phase(self, name: str, component: str, title: str, reason: str) -> None:
+    def skipped_phase(self, name: str, component: str, title: str, reason: str, kind: str = "skipped") -> None:
+        """kind: "skipped" (left out: declined, no space ...) or "unsupported" (no hardware / tool for it)."""
         name = self._unique_name(name)
-        ph = Phase(name, component, title, status="skipped", t_start=self.sampler.now(),
+        ph = Phase(name, component, title, status=kind, t_start=self.sampler.now(),
                    t_end=self.sampler.now(), notes=[reason])
         self.phases.append(ph)
-        info(f"{title}: {dim('skipped - ' + reason)}")
+        info(f"{title}: {dim(kind + ' - ' + reason)}")
         self._on_change()
 
     # ------------------------------------------------------------ execution
@@ -217,6 +258,11 @@ class Context:
             out, err = p.communicate()
         except KeyboardInterrupt:
             cleanup.stop_proc(p)
+            for pipe in (p.stdout, p.stderr):   # communicate() never finished, so close them here
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
             raise
         finally:
             cleanup.stop_proc(p)
@@ -299,10 +345,10 @@ class Context:
         path = os.path.join(self.raw_dir, f"{raw_name}.txt")
         key = tool or self._tool_for(cmd)
         try:
-            f = open(path, "a")
             group = {"process_group": 0} if keep_tty else {"start_new_session": True}
-            p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                 cwd=self.work_dir, **group)
+            with open(path, "a") as f:   # the child keeps its own copy of the handle
+                p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                     cwd=self.work_dir, **group)
         except OSError as e:
             warn(f"could not start {cmd[0]}: {e}")
             self.record_tool(key, False)
@@ -322,7 +368,7 @@ class Context:
                     continue
                 r = self.sampler.latest
                 el = self.sampler.now() - ph.t_start
-                bits = [f"[{el:5.0f}s] {ph.title}"]
+                bits = [f"[{el:5.0f}s] {ph.title}" + (f": {self.activity}" if self.activity else "")]
                 if r.get("cpu_temp") is not None:
                     bits.append(f"CPU {r['cpu_temp']:.0f}°C {r.get('cpu_mhz_avg') or 0:.0f}MHz "
                                 f"{r.get('cpu_load') or 0:.0f}%")
@@ -362,6 +408,15 @@ class ReportWriter:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._t = threading.Thread(target=self._loop, daemon=True, name="report-writer")
+        self.n = 0
+        self.wall_s = 0.0
+        self.cpu_s = 0.0
+        self.max_ms = 0.0
+
+    def stats(self) -> dict:
+        """How much the live report writing cost (it runs while benchmarks run)."""
+        return {"writes": self.n, "avg_ms": round(1000 * self.wall_s / self.n, 1) if self.n else None,
+                "max_ms": round(self.max_ms, 1), "cpu_s": round(self.cpu_s, 3)}
 
     def start(self) -> None:
         self._t.start()
@@ -377,10 +432,16 @@ class ReportWriter:
 
     def flush(self) -> None:
         with self._lock:
+            w0, c0 = time.monotonic(), time.thread_time()
             try:
                 self._write()
             except Exception as e:  # never let reporting kill the run
                 warn(f"report write failed: {e}")
+            dw = time.monotonic() - w0
+            self.n += 1
+            self.wall_s += dw
+            self.cpu_s += time.thread_time() - c0
+            self.max_ms = max(self.max_ms, 1000 * dw)
 
     def stop(self) -> None:
         self._stop.set()

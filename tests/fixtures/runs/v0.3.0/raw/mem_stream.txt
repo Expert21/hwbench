@@ -1,0 +1,10 @@
+$ /home/user/.cache/sysbench-suite/stream_lite-7247bcc03490 40000000 5
+# exit=0 timed_out=False
+Copy: 34430.6
+Scale: 34103.1
+Add: 38147.6
+Triad: 38339.7
+Threads: 16
+Checksum: 1.08769e+10
+
+

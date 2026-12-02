@@ -1,0 +1,3491 @@
+{
+ "meta": {
+  "tool": "hwbench",
+  "version": "0.6.0",
+  "hostname": "testhost",
+  "started": "2026-12-01 07:51:31",
+  "finished": "2026-12-01T08:24:00",
+  "status": "complete",
+  "quick": false,
+  "components": [
+   "gpu"
+  ],
+  "sudo": true,
+  "argv": [
+   "--only",
+   "gpu"
+  ],
+  "run_dir": "/home/user/results/2026-12-01_075131",
+  "reanalysed": "2026-12-01T14:13:28",
+  "schema_version": 1,
+  "rules_version": 1
+ },
+ "verdict": "No hard throttling detected; 2 warnings to review",
+ "findings": [
+  {
+   "component": "Memory",
+   "severity": "warning",
+   "title": "RAM is running below its rated speed",
+   "detail": "configured 4800 MT/s vs 6000 MT/s rated (from the part number '6000 Series'). Enable EXPO / XMP in the BIOS to run it at the rated speed.",
+   "phase": null,
+   "t": null,
+   "rule": "mem.below_rated_speed",
+   "confidence": "confirmed",
+   "evidence": {
+    "configured_mts": 4800.0,
+    "rated_mts": 6000.0,
+    "rated_source": "part number '6000 Series'"
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "warning",
+   "title": "GPU reached its hotspot temperature target",
+   "detail": "amdgpu_top during GPU compute (clpeak: Vulkan + OpenCL): TEMP_HOTSPOT 37% of samples; peak junction 92 \u00b0C (critical 110 \u00b0C); clock while flagged 2494 MHz vs 2563 MHz unflagged at similar load (-2.7%). The firmware trimmed clocks slightly to hold the hotspot down. This is far from the critical limit. If the hotspot runs much hotter than the edge sensor in the sustained-load phase too, check case airflow / fan curve.",
+   "phase": "gpu_compute",
+   "t": null,
+   "rule": "gpu.vendor_thermal_flag",
+   "confidence": "confirmed",
+   "observation": "amdgpu_top reported TEMP_HOTSPOT; clock -2.7% while flagged",
+   "explanation": "the firmware's soft hotspot target, not throttling",
+   "evidence": {
+    "source": "amdgpu_top",
+    "flag_share_pct": 36.59,
+    "peak_junction_c": 92,
+    "critical_c": 110.0,
+    "near_critical": false,
+    "clock_flagged_mhz": 2493.93,
+    "clock_clear_mhz": 2563.3,
+    "clock_cost_pct": 2.71,
+    "cost_threshold_pct": 5
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "info",
+   "title": "GPU reported power / current limiting",
+   "detail": "amdgpu_top during GPU graphics: PPT0 66% of samples, PPT1 60% of samples. PPT/TDC/EDC/power-cap flags mean the card is using its full power budget - normal under heavy load, not overheating.",
+   "phase": "gpu_graphics",
+   "t": null,
+   "rule": "gpu.vendor_power_flag",
+   "confidence": "confirmed",
+   "observation": "amdgpu_top reported PPT0, PPT1",
+   "explanation": "the card is using its full power budget",
+   "evidence": {
+    "source": "amdgpu_top",
+    "flags": [
+     "PPT0",
+     "PPT1"
+    ]
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "info",
+   "title": "GPU reported power / current limiting",
+   "detail": "amdgpu_top during GPU compute (clpeak: Vulkan + OpenCL): PPT0 61% of samples, PPT1 7% of samples, TDC_GFX 5% of samples. PPT/TDC/EDC/power-cap flags mean the card is using its full power budget - normal under heavy load, not overheating.",
+   "phase": "gpu_compute",
+   "t": null,
+   "rule": "gpu.vendor_power_flag",
+   "confidence": "confirmed",
+   "observation": "amdgpu_top reported PPT0, PPT1, TDC_GFX",
+   "explanation": "the card is using its full power budget",
+   "evidence": {
+    "source": "amdgpu_top",
+    "flags": [
+     "PPT0",
+     "PPT1",
+     "TDC_GFX"
+    ]
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "info",
+   "title": "GPU reported power / current limiting",
+   "detail": "amdgpu_top during GPU sustained load (300 s): PPT0 100% of samples, PPT1 0% of samples. PPT/TDC/EDC/power-cap flags mean the card is using its full power budget - normal under heavy load, not overheating.",
+   "phase": "gpu_sustained",
+   "t": null,
+   "rule": "gpu.vendor_power_flag",
+   "confidence": "confirmed",
+   "observation": "amdgpu_top reported PPT0, PPT1",
+   "explanation": "the card is using its full power budget",
+   "evidence": {
+    "source": "amdgpu_top",
+    "flags": [
+     "PPT0",
+     "PPT1"
+    ]
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "info",
+   "title": "GPU is running at its power limit",
+   "detail": "median 211 W vs 212 W cap. Clocks are set by the power budget; this is normal behaviour, not a fault.",
+   "phase": "gpu_sustained",
+   "t": null,
+   "rule": "gpu.at_power_cap",
+   "confidence": "confirmed",
+   "evidence": {
+    "power_w_median": 211.0,
+    "power_cap_w": 212.0
+   }
+  },
+  {
+   "component": "System",
+   "severity": "info",
+   "title": "GPU sustained load started warm",
+   "detail": "after waiting 180 s the PC was still above its idle temperature (gpu0_edge +7 \u00b0C, cpu_temp +-0 \u00b0C); its early numbers may be slightly lower than from cold.",
+   "phase": "settle_gpu_sustained",
+   "t": null,
+   "rule": "system.settle_cap",
+   "confidence": "confirmed",
+   "evidence": {
+    "waited_s": 180.0,
+    "cap_s": 180,
+    "margin_c": 3.0
+   }
+  },
+  {
+   "component": "Gpu",
+   "severity": "info",
+   "title": "GPU graphics: vkmark score is 7% below your usual",
+   "detail": "41810 points vs 44780-44876 over your last 3 comparable runs (worse than usual).",
+   "phase": "gpu_graphics",
+   "t": null,
+   "rule": "history.outside_usual",
+   "confidence": "probable",
+   "evidence": {
+    "value": 41810.0,
+    "usual_min": 44780.0,
+    "usual_max": 44876.0,
+    "runs": 3,
+    "outside_pct": -6.6,
+    "own_cv_pct": null
+   }
+  },
+  {
+   "component": "Gpu",
+   "severity": "info",
+   "title": "GPU graphics: glmark2 score is 12% above your usual",
+   "detail": "17185 points vs 15301-15319 over your last 3 comparable runs (better than usual).",
+   "phase": "gpu_graphics",
+   "t": null,
+   "rule": "history.outside_usual",
+   "confidence": "probable",
+   "evidence": {
+    "value": 17185.0,
+    "usual_min": 15301.0,
+    "usual_max": 15319.0,
+    "runs": 3,
+    "outside_pct": 12.2,
+    "own_cv_pct": null
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "ok",
+   "title": "GPU clocks held steady under sustained load",
+   "detail": "core clock 1823 MHz fresh \u2192 1814 MHz heat-soaked (+0.5%), peak junction 79 \u00b0C.",
+   "phase": "gpu_sustained",
+   "t": null,
+   "rule": "gpu.sustained_clock_drop",
+   "confidence": "confirmed",
+   "observation": "core clock 1823 MHz fresh \u2192 1814 MHz heat-soaked (+0.5%)",
+   "evidence": {
+    "fresh_mhz": 1823.0,
+    "soaked_mhz": 1814.0,
+    "drop_pct": 0.49,
+    "drop_threshold_pct": 10,
+    "peak_c": 79.0,
+    "critical_c": 110.0,
+    "power_w_median": 211.0,
+    "power_cap_w": 212.0
+   }
+  }
+ ],
+ "specs": {
+  "system": {
+   "hostname": "testhost",
+   "kernel": "7.2.15-4-omarchy",
+   "distro": "Omarchy",
+   "python": "3.14.8",
+   "board": "Micro-Star International Co., Ltd. B650 GAMING PLUS WIFI (MS-7E26)",
+   "bios": "American Megatrends International, LLC. 1.O2 07/06/2026",
+   "uptime_s": 93289.23,
+   "session": "wayland"
+  },
+  "cpu": {
+   "model": "AMD Ryzen 7 9700X 8-Core Processor",
+   "vendor": "AuthenticAMD",
+   "architecture": "x86_64",
+   "cores": 8,
+   "threads": 16,
+   "sockets": 1,
+   "max_mhz": 5582.3008,
+   "min_mhz": 605.31,
+   "cache_l1d": "384 KiB (8 instances)",
+   "cache_l1i": "256 KiB (8 instances)",
+   "cache_l2": "8 MiB (8 instances)",
+   "cache_l3": "32 MiB (1 instance)",
+   "isa_highlights": [
+    "avx2",
+    "avx512f",
+    "avx512_bf16",
+    "avx_vnni",
+    "sha_ni",
+    "aes"
+   ],
+   "virtualization": "AMD-V",
+   "scaling_driver": "amd-pstate-epp",
+   "governor": "performance",
+   "epp": "performance",
+   "boost_enabled": true,
+   "frequency_caps": [],
+   "hw_max_mhz": 5582,
+   "amd_pstate_max_mhz": 5582
+  },
+  "memory": {
+   "total_bytes": 32484265984,
+   "available_bytes": 25349066752,
+   "swap_bytes": 64973737984,
+   "dimms": [
+    {
+     "Locator": "DIMMA2",
+     "Bank Locator": "P0 CHANNEL A",
+     "Size": "16 GiB",
+     "Type": "DDR5",
+     "Speed": "4800 MT/s",
+     "Configured Memory Speed": "4800 MT/s",
+     "Manufacturer": "Patriot",
+     "Part Number": "6000 Series",
+     "Rank": "2"
+    },
+    {
+     "Locator": "DIMMB2",
+     "Bank Locator": "P0 CHANNEL B",
+     "Size": "16 GiB",
+     "Type": "DDR5",
+     "Speed": "4800 MT/s",
+     "Configured Memory Speed": "4800 MT/s",
+     "Manufacturer": "Patriot",
+     "Part Number": "6000 Series",
+     "Rank": "2"
+    }
+   ],
+   "configured_mts": 4800.0,
+   "channels": 2,
+   "channels_source": "DIMM slot names",
+   "theoretical_gbs": 76.8,
+   "rated_mts": 6000.0,
+   "rated_source": "part number '6000 Series'"
+  },
+  "gpu": {
+   "gpus": [
+    {
+     "card": "card0",
+     "pci": "0000:13:00.0",
+     "vendor": "AMD",
+     "primary": false,
+     "role": "gpu1",
+     "kind": "integrated",
+     "kind_reason": "no dedicated VRAM chips; its memory is reserved from system RAM",
+     "name": "AMD Radeon Graphics",
+     "lspci_name": "Advanced Micro Devices, Inc. [AMD/ATI] Granite Ridge [Radeon 610M]",
+     "driver": "amdgpu",
+     "vram_total_bytes": 536870912,
+     "vram_used_bytes": 16674816,
+     "pcie": {
+      "port": "0000:13:00.0",
+      "cur_speed": "16.0 GT/s PCIe",
+      "max_speed": "16.0 GT/s PCIe",
+      "cur_width": 16,
+      "max_width": 16,
+      "cur_gts": 16.0,
+      "max_gts": 16.0,
+      "path": "/sys/devices/pci0000:00/0000:00:08.1/0000:13:00.0"
+     },
+     "power_cap_w": null,
+     "power_cap_max_w": null,
+     "max_sclk_mhz": 2200,
+     "max_mclk_mhz": 2400,
+     "perf_level": "auto"
+    },
+    {
+     "card": "card1",
+     "pci": "0000:03:00.0",
+     "vendor": "AMD",
+     "primary": true,
+     "role": "gpu0",
+     "kind": "discrete",
+     "kind_reason": "has its own VRAM chips",
+     "name": "AMD Radeon RX 7800 XT",
+     "lspci_name": "Advanced Micro Devices, Inc. [AMD/ATI] Navi 32 [Radeon RX 7700 XT / 7800 XT]",
+     "driver": "amdgpu",
+     "vram_total_bytes": 17163091968,
+     "vram_used_bytes": 1454542848,
+     "pcie": {
+      "port": "0000:01:00.0",
+      "cur_speed": "16.0 GT/s PCIe",
+      "max_speed": "16.0 GT/s PCIe",
+      "cur_width": 16,
+      "max_width": 16,
+      "cur_gts": 16.0,
+      "max_gts": 16.0,
+      "path": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0"
+     },
+     "power_cap_w": 212.0,
+     "power_cap_max_w": 244.0,
+     "max_sclk_mhz": 2124,
+     "max_mclk_mhz": 1218,
+     "perf_level": "auto"
+    }
+   ],
+   "vulkan": {
+    "devices": [
+     {
+      "apiVersion": "1.4.354",
+      "deviceType": "PHYSICAL_DEVICE_TYPE_DISCRETE_GPU",
+      "deviceName": "AMD Radeon RX 7800 XT (RADV NAVI32)",
+      "driverName": "radv",
+      "driverInfo": "Mesa 26.2.5-arch1.1"
+     },
+     {
+      "apiVersion": "1.4.354",
+      "deviceType": "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU",
+      "deviceName": "AMD Ryzen 7 9700X 8-Core Processor (RADV RAPHAEL_MENDOCINO)",
+      "driverName": "radv",
+      "driverInfo": "Mesa 26.2.5-arch1.1"
+     }
+    ],
+    "primary_features": {
+     "index": 0,
+     "mesh_shader": true,
+     "ray_query": true,
+     "ray_tracing_pipeline": true,
+     "extension_count": 246
+    }
+   },
+   "egl": [
+    "GBM platform:",
+    "EGL version string: 1.5",
+    "OpenGL core profile renderer: AMD Ryzen 7 9700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL compatibility profile renderer: AMD Ryzen 7 9700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL ES profile renderer: AMD Ryzen 7 9700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "Wayland platform:",
+    "EGL version string: 1.5",
+    "OpenGL core profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL compatibility profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL ES profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "X11 platform:",
+    "EGL version string: 1.5",
+    "OpenGL core profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL compatibility profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL ES profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "Surfaceless platform:"
+   ],
+   "opencl": [
+    "Platform #0: rusticl",
+    " +-- Device #0: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    " `-- Device #1: AMD Ryzen 7 9700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.2.15-4-omarchy)"
+   ]
+  },
+  "storage": {
+   "disks": [
+    {
+     "name": "nvme0n1",
+     "model": "Samsung SSD 990 PRO 1TB",
+     "size": 1000204886016,
+     "rota": false,
+     "tran": "nvme",
+     "type": "disk"
+    },
+    {
+     "name": "nvme1n1",
+     "model": "KINGSTON SNV2S2000G",
+     "size": 2000398934016,
+     "rota": false,
+     "tran": "nvme",
+     "type": "disk"
+    }
+   ],
+   "nvme": [
+    {
+     "ctrl": "nvme0",
+     "namespaces": [
+      "nvme0n1"
+     ],
+     "model": "Samsung SSD 990 PRO 1TB",
+     "firmware": "8B2QJXD7"
+    },
+    {
+     "ctrl": "nvme1",
+     "namespaces": [
+      "nvme1n1"
+     ],
+     "model": "KINGSTON SNV2S2000G",
+     "firmware": "ELFK1N.1"
+    }
+   ],
+   "health": {
+    "nvme0n1": {
+     "passed": true,
+     "temperature_c": 30,
+     "power_on_hours": 827,
+     "percentage_used": 0,
+     "data_written_tb": 5.23,
+     "media_errors": 0,
+     "warning_temp_c": null,
+     "warning_temp_time_min": 0,
+     "critical_temp_time_min": 0
+    },
+    "nvme1n1": {
+     "passed": true,
+     "temperature_c": 33,
+     "power_on_hours": 16392,
+     "percentage_used": 3,
+     "data_written_tb": 119.17,
+     "media_errors": 0,
+     "warning_temp_c": null,
+     "warning_temp_time_min": 0,
+     "critical_temp_time_min": 0
+    }
+   }
+  },
+  "network": [
+   {
+    "name": "enp14s0",
+    "wireless": false,
+    "state": "up",
+    "driver": "r8169",
+    "pci": "0000:0e:00.0",
+    "model": "Realtek Semiconductor Co., Ltd. RTL8125 2.5GbE Controller (rev 05)",
+    "speed_mbps": 1000
+   },
+   {
+    "name": "wlp15s0",
+    "wireless": true,
+    "state": "up",
+    "driver": "mt7921e",
+    "pci": "0000:0f:00.0",
+    "model": "MEDIATEK Corp. MT7922 802.11ax PCI Express Wireless Network Adapter",
+    "speed_mbps": null
+   }
+  ],
+  "preflight": {
+   "load": {
+    "secs": 5.0,
+    "cpu_pct": 0.9,
+    "disk_mbs": {},
+    "gpu_pct": 6.6,
+    "top": []
+   },
+   "power": {
+    "scaling_driver": "amd-pstate-epp",
+    "governor": "performance",
+    "epp": "performance",
+    "boost_enabled": true,
+    "frequency_caps": [],
+    "power_profile": "performance"
+   },
+   "mitigations": {
+    "counts": {
+     "mitigated": 5,
+     "vulnerable": 0,
+     "not_affected": 14,
+     "other": 0
+    },
+    "boot_option": null
+   },
+   "memory": {
+    "available_bytes": 25349812224,
+    "total_bytes": 32484265984,
+    "swap_used_bytes": 0
+   }
+  }
+ },
+ "tools": [
+  {
+   "tool": "lscpu",
+   "pool": "required",
+   "component": "specs",
+   "purpose": "CPU inventory",
+   "package": "util-linux",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/lscpu",
+   "version": "util-linux 2.42.4-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "lspci",
+   "pool": "required",
+   "component": "specs",
+   "purpose": "PCI / GPU inventory",
+   "package": "pciutils",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/lspci",
+   "version": "pciutils 3.15.0-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "sysbench",
+   "pool": "required",
+   "component": "cpu",
+   "purpose": "CPU single/multi-thread score + RAM bandwidth",
+   "package": "sysbench",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "stress-ng",
+   "pool": "required",
+   "component": "cpu",
+   "purpose": "sustained CPU load for the thermal throttle test",
+   "package": "stress-ng",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "fio",
+   "pool": "required",
+   "component": "disk",
+   "purpose": "storage throughput & IOPS",
+   "package": "fio",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "disk benchmarks not selected"
+  },
+  {
+   "tool": "vkmark",
+   "pool": "required",
+   "component": "gpu",
+   "purpose": "Vulkan GPU benchmark (works on AMD / NVIDIA / Intel)",
+   "package": "vkmark",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/vkmark",
+   "version": "vkmark 1:2025.01-2",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "iproute2",
+   "pool": "required",
+   "component": "net",
+   "purpose": "ip / ss / nstat / tc: routes, sockets, kernel network counters, queueing disciplines",
+   "package": "iproute2",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "net benchmarks not selected"
+  },
+  {
+   "tool": "7zip",
+   "pool": "optional",
+   "component": "cpu",
+   "purpose": "second CPU score (7-Zip MIPS)",
+   "package": "7zip",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "y-cruncher",
+   "pool": "optional",
+   "component": "cpu",
+   "purpose": "pi computation benchmark (CPU + memory)",
+   "package": null,
+   "source": "aur",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "gcc",
+   "pool": "optional",
+   "component": "mem",
+   "purpose": "compiles the bundled STREAM-style memory bandwidth test",
+   "package": "gcc",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "mem benchmarks not selected"
+  },
+  {
+   "tool": "glmark2",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "OpenGL GPU score",
+   "package": "glmark2",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/glmark2-wayland",
+   "version": "glmark2 2023.01-2",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "clinfo",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "detects an OpenCL runtime for clpeak",
+   "package": "clinfo",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/clinfo",
+   "version": "clinfo 3.0.25.02.14-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "clpeak",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "GPU compute GFLOPS / bandwidth",
+   "package": "clpeak",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/clpeak",
+   "version": "clpeak 3.0.1-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "opencl-mesa",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "OpenCL runtime (Mesa rusticl) so clpeak can run on AMD / Intel GPUs",
+   "package": "opencl-mesa",
+   "source": "repo",
+   "status": "found",
+   "path": "/etc/OpenCL/vendors/rusticl.icd",
+   "version": "opencl-mesa 1:26.2.5-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "furmark",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "FurMark 2 GPU stress (best sustained heat load)",
+   "package": null,
+   "source": "aur",
+   "status": "found",
+   "path": "/usr/bin/furmark",
+   "version": "furmark 2.11.0.4-2",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "gravitymark",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "cross-platform GPU score",
+   "package": null,
+   "source": "aur",
+   "status": "found",
+   "path": "/opt/gravitymark/bin/GravityMark.x64",
+   "version": "gravitymark 1.89-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "filefrag",
+   "pool": "optional",
+   "component": "disk",
+   "purpose": "checks how the fio test file landed on disk (e.g. compressed extents on btrfs)",
+   "package": "e2fsprogs",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "disk benchmarks not selected"
+  },
+  {
+   "tool": "iperf3",
+   "pool": "optional",
+   "component": "net",
+   "purpose": "TCP/UDP throughput: loopback stack test always, a real server with --iperf HOST",
+   "package": "iperf3",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "net benchmarks not selected"
+  },
+  {
+   "tool": "ethtool",
+   "pool": "optional",
+   "component": "net",
+   "purpose": "NIC link modes, driver/firmware, error counters, offloads, ring buffers, self-test",
+   "package": "ethtool",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "net benchmarks not selected"
+  },
+  {
+   "tool": "turbostat",
+   "pool": "optional",
+   "component": "cpu",
+   "purpose": "CPU package power / busy MHz (needs root)",
+   "package": "turbostat",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": true,
+   "note": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "smartctl",
+   "pool": "optional",
+   "component": "specs",
+   "purpose": "drive health / wear (needs root)",
+   "package": "smartmontools",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/smartctl",
+   "version": "smartmontools 7.5-2",
+   "needs_root": true,
+   "note": ""
+  },
+  {
+   "tool": "dmidecode",
+   "pool": "optional",
+   "component": "specs",
+   "purpose": "RAM stick speed / part numbers (needs root)",
+   "package": "dmidecode",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/dmidecode",
+   "version": "dmidecode 3.7-1",
+   "needs_root": true,
+   "note": ""
+  },
+  {
+   "tool": "vulkaninfo",
+   "pool": "optional",
+   "component": "specs",
+   "purpose": "Vulkan driver info",
+   "package": "vulkan-tools",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/vulkaninfo",
+   "version": "vulkan-tools 1.4.363.0-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "eglinfo",
+   "pool": "optional",
+   "component": "specs",
+   "purpose": "OpenGL/EGL driver info (Wayland)",
+   "package": "mesa-utils",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/eglinfo",
+   "version": "mesa-utils 9.0.0-7",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "nvidia-smi",
+   "pool": "hardware-specific",
+   "component": "gpu",
+   "purpose": "NVIDIA clocks / power / throttle reasons",
+   "package": "nvidia-utils",
+   "source": "repo",
+   "status": "no-hardware",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "no NVIDIA GPU detected"
+  },
+  {
+   "tool": "amdgpu_top",
+   "pool": "hardware-specific",
+   "component": "gpu",
+   "purpose": "AMD GPU metrics incl. throttle status",
+   "package": "amdgpu_top",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/amdgpu_top",
+   "version": "amdgpu_top 0.11.5-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "intel_gpu_top",
+   "pool": "hardware-specific",
+   "component": "gpu",
+   "purpose": "Intel GPU engine / frequency metrics",
+   "package": "intel-gpu-tools",
+   "source": "repo",
+   "status": "no-hardware",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "no Intel GPU detected"
+  },
+  {
+   "tool": "nvme-cli",
+   "pool": "hardware-specific",
+   "component": "disk",
+   "purpose": "NVMe SMART log & temperature thresholds",
+   "package": "nvme-cli",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "disk benchmarks not selected"
+  },
+  {
+   "tool": "iw",
+   "pool": "hardware-specific",
+   "component": "net",
+   "purpose": "Wi-Fi signal, bitrate and frequency",
+   "package": "iw",
+   "source": "repo",
+   "status": "not-needed",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "net benchmarks not selected"
+  }
+ ],
+ "installed_this_run": [],
+ "thresholds": {
+  "cpu_tjmax": 95.0,
+  "cpu_tjmax_source": "default",
+  "cpu_freq_source": "cpuinfo_avg_freq",
+  "cpu_power_source": null,
+  "gpu0_edge_crit": 100.0,
+  "gpu0_edge_emergency": 105.0,
+  "gpu0_junction_crit": 110.0,
+  "gpu0_junction_emergency": 115.0,
+  "gpu0_mem_crit": 108.0,
+  "gpu0_mem_emergency": 113.0,
+  "gpu0_power_cap_w": 212.0,
+  "gpu0_pcie_max_gts": 16.0,
+  "gpu0_pcie_max_width": 16,
+  "gpu_names": {
+   "gpu0": {
+    "card": "card1",
+    "name": "AMD Radeon RX 7800 XT",
+    "kind": "discrete",
+    "display": "AMD Radeon RX 7800 XT (graphics card)",
+    "primary": true
+   },
+   "gpu1": {
+    "card": "card0",
+    "name": "AMD Radeon Graphics",
+    "kind": "integrated",
+    "display": "AMD Radeon Graphics (integrated)",
+    "primary": false
+   }
+  },
+  "nvme0n1_temp_max": 81.85,
+  "nvme0n1_temp_crit": 84.85,
+  "nvme1n1_temp_max": 76.85,
+  "nvme1n1_temp_crit": 78.85
+ },
+ "phases": [
+  {
+   "name": "idle",
+   "component": "system",
+   "title": "Idle baseline",
+   "status": "ok",
+   "t_start": 2.01,
+   "t_end": 62.01,
+   "results": [
+    {
+     "metric": "CPU temp (avg)",
+     "value": 41.237,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "GPU hotspot (avg)",
+     "value": 37.0,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "GPU edge (avg)",
+     "value": 31.283,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU clock (avg)",
+     "value": 4083.083,
+     "unit": "MHz",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU load (avg)",
+     "value": 1.417,
+     "unit": "%",
+     "tool": "sensors",
+     "better": "info"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "start_temps": {
+     "cpu_temp": 43.9,
+     "gpu0_edge": 31.0,
+     "nvme0n1_temp": 29.9,
+     "nvme1n1_temp": 31.9
+    },
+    "no_results_expected": true
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "gpu_graphics",
+   "component": "gpu",
+   "title": "GPU graphics",
+   "status": "ok",
+   "t_start": 62.01,
+   "t_end": 1363.93,
+   "results": [
+    {
+     "metric": "score",
+     "value": 41810.0,
+     "unit": "points",
+     "tool": "vkmark",
+     "better": "higher"
+    },
+    {
+     "metric": "score",
+     "value": 17185.0,
+     "unit": "points",
+     "tool": "glmark2",
+     "better": "higher"
+    },
+    {
+     "metric": "score (vulkan)",
+     "value": 41800.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (vulkan)",
+     "value": 250.3,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "score (vulkan-compute)",
+     "value": 38890.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (vulkan-compute)",
+     "value": 232.9,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "score (vulkan-mesh)",
+     "value": 37271.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (vulkan-mesh)",
+     "value": 223.2,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "score (vulkan-rt)",
+     "value": 26726.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (vulkan-rt)",
+     "value": 160.0,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "score (opengl)",
+     "value": 43432.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (opengl)",
+     "value": 260.1,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "start_temps": {
+     "cpu_temp": 40.8,
+     "gpu0_edge": 31.0,
+     "nvme0n1_temp": 29.9,
+     "nvme1n1_temp": 31.9
+    },
+    "settings": {
+     "resolution": "2560x1440",
+     "vkmark_size": "2560x1440",
+     "glmark2_render_size": "2560x1440",
+     "gravitymark_render_size": "2560x1440"
+    },
+    "vendor_monitor": {
+     "reasons": [
+      "PPT0",
+      "PPT1"
+     ],
+     "counts": {
+      "PPT0": 856,
+      "PPT1": 769
+     },
+     "samples": 1288,
+     "other_devices": {
+      "EDC_CPU": 650
+     },
+     "source": "amdgpu_top",
+     "peaks": {
+      "vram_peak_gbs": 623,
+      "edge_c": 59,
+      "junction_c": 84,
+      "sclk_mhz": 2735,
+      "power_w": 228
+     }
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "gpu_compute",
+   "component": "gpu",
+   "title": "GPU compute (clpeak: Vulkan + OpenCL)",
+   "status": "ok",
+   "t_start": 1364.14,
+   "t_end": 1406.73,
+   "results": [
+    {
+     "metric": "fp32 compute (Vulkan)",
+     "value": 39000.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16 compute (Vulkan)",
+     "value": 38800.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp64 compute (Vulkan)",
+     "value": 634.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16/fp32 mixed compute (Vulkan)",
+     "value": 39100.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16 matrix (WMMA/coopmat) (Vulkan)",
+     "value": 72900.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "int8 dot product (Vulkan)",
+     "value": 71600.0,
+     "unit": "GOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "global memory bandwidth (Vulkan)",
+     "value": 559.0,
+     "unit": "GB/s",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "PCIe transfer (best direction) (Vulkan)",
+     "value": 28.1,
+     "unit": "GB/s",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp32 compute (OpenCL)",
+     "value": 37000.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16 compute (OpenCL)",
+     "value": 36900.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16/fp32 mixed compute (OpenCL)",
+     "value": 35800.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "int8 dot product (OpenCL)",
+     "value": 67600.0,
+     "unit": "GOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "global memory bandwidth (OpenCL)",
+     "value": 559.0,
+     "unit": "GB/s",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "PCIe transfer (best direction) (OpenCL)",
+     "value": 20.8,
+     "unit": "GB/s",
+     "tool": "clpeak",
+     "better": "higher"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "start_temps": {
+     "cpu_temp": 45.5,
+     "gpu0_edge": 57.0,
+     "nvme0n1_temp": 40.9,
+     "nvme1n1_temp": 42.9
+    },
+    "settings": {
+     "clpeak": "3",
+     "tests": "fp32,fp16,bandwidth,fp64,mixed,int8,matrix,transfer"
+    },
+    "all_devices": {
+     "Vulkan: AMD Radeon RX 7800 XT (RADV NAVI32)": {
+      "fp32": 39000.0,
+      "fp16": 38800.0,
+      "fp64": 634.0,
+      "mixed": 39100.0,
+      "int8": 71600.0,
+      "matrix": 72900.0,
+      "bw": 559.0,
+      "transfer": 28.1
+     },
+     "OpenCL: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)": {
+      "fp32": 37000.0,
+      "fp16": 36900.0,
+      "mixed": 35800.0,
+      "int8": 67600.0,
+      "bw": 559.0,
+      "transfer": 20.8
+     }
+    },
+    "vendor_monitor": {
+     "reasons": [
+      "PPT0",
+      "PPT1",
+      "TDC_GFX",
+      "TEMP_HOTSPOT"
+     ],
+     "counts": {
+      "PPT0": 25,
+      "TEMP_HOTSPOT": 15,
+      "PPT1": 3,
+      "TDC_GFX": 2
+     },
+     "samples": 41,
+     "other_devices": {
+      "EDC_CPU": 6
+     },
+     "source": "amdgpu_top",
+     "peaks": {
+      "vram_peak_gbs": 623,
+      "edge_c": 59,
+      "junction_c": 92,
+      "sclk_mhz": 2717,
+      "power_w": 212
+     },
+     "thermal_clock": {
+      "flagged_mhz": 2493.9333333333334,
+      "clear_mhz": 2563.304347826087,
+      "flagged_n": 15,
+      "clear_n": 23
+     }
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "settle_gpu_sustained",
+   "component": "system",
+   "title": "Cooling down before GPU sustained load",
+   "status": "ok",
+   "t_start": 1406.73,
+   "t_end": 1586.74,
+   "results": [
+    {
+     "metric": "wait time",
+     "value": 180.014,
+     "unit": "s",
+     "tool": "sensors",
+     "better": "info"
+    }
+   ],
+   "notes": [
+    "still warm after 180 s; GPU sustained load started above idle (gpu0_edge +7 \u00b0C, cpu_temp -0 \u00b0C)"
+   ],
+   "extra": {
+    "start_temps": {
+     "cpu_temp": 45.0,
+     "gpu0_edge": 47.0,
+     "nvme0n1_temp": 40.9,
+     "nvme1n1_temp": 42.9
+    },
+    "no_results_expected": true,
+    "settle": {
+     "idle": {
+      "gpu0_edge": 31.0,
+      "cpu_temp": 40.6
+     },
+     "start": {
+      "gpu0_edge": 47.0,
+      "cpu_temp": 45.0
+     },
+     "end": {
+      "gpu0_edge": 38.0,
+      "cpu_temp": 40.4
+     },
+     "waited_s": 180.0,
+     "reached": false,
+     "margin_c": 3.0,
+     "cap_s": 180
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "gpu_sustained",
+   "component": "gpu",
+   "title": "GPU sustained load (300 s)",
+   "status": "ok",
+   "t_start": 1586.74,
+   "t_end": 1888.27,
+   "results": [
+    {
+     "metric": "avg FPS",
+     "value": 166.0,
+     "unit": "FPS",
+     "tool": "furmark",
+     "better": "higher"
+    },
+    {
+     "metric": "min FPS",
+     "value": 162.0,
+     "unit": "FPS",
+     "tool": "furmark",
+     "better": "higher"
+    },
+    {
+     "metric": "max FPS",
+     "value": 171.0,
+     "unit": "FPS",
+     "tool": "furmark",
+     "better": "higher"
+    },
+    {
+     "metric": "max GPU temperature (FurMark's sensor)",
+     "value": 59.0,
+     "unit": "\u00b0C",
+     "tool": "furmark",
+     "better": "info"
+    },
+    {
+     "metric": "max core clock (FurMark's sensor)",
+     "value": 1845.0,
+     "unit": "MHz",
+     "tool": "furmark",
+     "better": "info"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "start_temps": {
+     "cpu_temp": 40.4,
+     "gpu0_edge": 38.0,
+     "nvme0n1_temp": 33.9,
+     "nvme1n1_temp": 39.9
+    },
+    "settings": {
+     "resolution": "2560x1440",
+     "secs": 300,
+     "render_size": "2560x1440",
+     "window": "fullscreen"
+    },
+    "load_tool": "furmark",
+    "no_results_expected": true,
+    "vendor_monitor": {
+     "reasons": [
+      "PPT0",
+      "PPT1"
+     ],
+     "counts": {
+      "PPT0": 294,
+      "PPT1": 1
+     },
+     "samples": 294,
+     "other_devices": {
+      "EDC_CPU": 3
+     },
+     "source": "amdgpu_top",
+     "peaks": {
+      "vram_peak_gbs": 623,
+      "edge_c": 59,
+      "junction_c": 79,
+      "sclk_mhz": 1889,
+      "power_w": 222
+     }
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "cooldown",
+   "component": "system",
+   "title": "Cooldown",
+   "status": "ok",
+   "t_start": 1888.27,
+   "t_end": 1948.28,
+   "results": [
+    {
+     "metric": "CPU temp (end)",
+     "value": 41.46,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "GPU hotspot (end)",
+     "value": 48.8,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "GPU edge (end)",
+     "value": 41.0,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU clock (end)",
+     "value": 1438.0,
+     "unit": "MHz",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU load (end)",
+     "value": 0.7,
+     "unit": "%",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU time to idle+3 \u00b0C",
+     "value": 11.01,
+     "unit": "s",
+     "tool": "sensors",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "start_temps": {
+     "cpu_temp": 47.9,
+     "gpu0_edge": 54.0,
+     "nvme0n1_temp": 39.9,
+     "nvme1n1_temp": 40.9
+    },
+    "no_results_expected": true,
+    "settings": {
+     "after": "gpu",
+     "secs": 60
+    }
+   },
+   "failed_tools": []
+  }
+ ],
+ "sensor_stats": {
+  "idle": {
+   "cpu_temp": {
+    "min": 39.8,
+    "avg": 41.2,
+    "max": 47.4
+   },
+   "cpu_ccd_max": {
+    "min": 30.6,
+    "avg": 32.4,
+    "max": 52.1
+   },
+   "cpu_mhz_avg": {
+    "min": 2635.0,
+    "avg": 4083.1,
+    "max": 5395.0
+   },
+   "cpu_mhz_max": {
+    "min": 5559.0,
+    "avg": 5571.8,
+    "max": 5593.0
+   },
+   "cpu_load": {
+    "min": 0.6,
+    "avg": 1.4,
+    "max": 20.6
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.3,
+    "max": 32.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.0,
+    "max": 37.0
+   },
+   "gpu0_mem": {
+    "min": 35.0,
+    "avg": 36.0,
+    "max": 36.0
+   },
+   "gpu0_sclk": {
+    "min": 115.0,
+    "avg": 130.7,
+    "max": 163.0
+   },
+   "gpu0_mclk": {
+    "min": 96.0,
+    "avg": 444.0,
+    "max": 456.0
+   },
+   "gpu0_power_w": {
+    "min": 21.0,
+    "avg": 24.3,
+    "max": 25.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 6.0,
+    "avg": 6.8,
+    "max": 9.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1374.0,
+    "avg": 1386.3,
+    "max": 1482.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 35.0,
+    "avg": 35.4,
+    "max": 36.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 29.9,
+    "avg": 29.9,
+    "max": 29.9
+   },
+   "nvme1n1_temp": {
+    "min": 31.9,
+    "avg": 32.3,
+    "max": 32.9
+   },
+   "dimm0_temp": {
+    "min": 27.0,
+    "avg": 27.1,
+    "max": 27.2
+   },
+   "dimm1_temp": {
+    "min": 26.2,
+    "avg": 26.2,
+    "max": 26.5
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.3,
+    "max": 6.3
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.3,
+    "max": 3.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.4
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "gpu_graphics": {
+   "cpu_temp": {
+    "min": 40.6,
+    "avg": 48.6,
+    "max": 64.0
+   },
+   "cpu_ccd_max": {
+    "min": 34.1,
+    "avg": 42.3,
+    "max": 70.0
+   },
+   "cpu_mhz_avg": {
+    "min": 1004.0,
+    "avg": 4148.9,
+    "max": 5564.0
+   },
+   "cpu_mhz_max": {
+    "min": 3802.0,
+    "avg": 5568.6,
+    "max": 5703.0
+   },
+   "cpu_load": {
+    "min": 0.5,
+    "avg": 2.7,
+    "max": 27.1
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 52.2,
+    "max": 59.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 70.1,
+    "max": 84.0
+   },
+   "gpu0_mem": {
+    "min": 36.0,
+    "avg": 59.2,
+    "max": 68.0
+   },
+   "gpu0_sclk": {
+    "min": 139.0,
+    "avg": 2385.7,
+    "max": 2734.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 1007.7,
+    "max": 1218.0
+   },
+   "gpu0_power_w": {
+    "min": 25.0,
+    "avg": 167.7,
+    "max": 237.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 1154.7,
+    "max": 1800.0
+   },
+   "gpu0_busy": {
+    "min": 7.0,
+    "avg": 91.2,
+    "max": 100.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1356.0,
+    "avg": 3224.7,
+    "max": 4490.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 35.0,
+    "avg": 40.1,
+    "max": 42.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 29.9,
+    "avg": 37.9,
+    "max": 42.9
+   },
+   "nvme1n1_temp": {
+    "min": 31.9,
+    "avg": 39.2,
+    "max": 43.9
+   },
+   "dimm0_temp": {
+    "min": 27.2,
+    "avg": 33.0,
+    "max": 36.8
+   },
+   "dimm1_temp": {
+    "min": 26.2,
+    "avg": 31.6,
+    "max": 35.2
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 188.5
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 2.7,
+    "max": 45.3
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 2.7,
+    "max": 47.2
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.5
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.3,
+    "max": 4.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "gpu_compute": {
+   "cpu_temp": {
+    "min": 44.4,
+    "avg": 47.3,
+    "max": 57.1
+   },
+   "cpu_ccd_max": {
+    "min": 34.4,
+    "avg": 36.4,
+    "max": 55.4
+   },
+   "cpu_mhz_avg": {
+    "min": 605.0,
+    "avg": 1796.4,
+    "max": 5549.0
+   },
+   "cpu_mhz_max": {
+    "min": 605.0,
+    "avg": 4628.4,
+    "max": 5577.0
+   },
+   "cpu_load": {
+    "min": 0.2,
+    "avg": 1.0,
+    "max": 6.2
+   },
+   "gpu0_edge": {
+    "min": 47.0,
+    "avg": 55.7,
+    "max": 59.0
+   },
+   "gpu0_junction": {
+    "min": 55.0,
+    "avg": 82.1,
+    "max": 92.0
+   },
+   "gpu0_mem": {
+    "min": 56.0,
+    "avg": 60.2,
+    "max": 70.0
+   },
+   "gpu0_sclk": {
+    "min": 129.0,
+    "avg": 2449.1,
+    "max": 2718.0
+   },
+   "gpu0_mclk": {
+    "min": 772.0,
+    "avg": 969.1,
+    "max": 1218.0
+   },
+   "gpu0_power_w": {
+    "min": 43.0,
+    "avg": 191.0,
+    "max": 212.0
+   },
+   "gpu0_fan": {
+    "min": 1546.0,
+    "avg": 1937.3,
+    "max": 2190.0
+   },
+   "gpu0_busy": {
+    "min": 7.0,
+    "avg": 94.2,
+    "max": 100.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1411.0,
+    "avg": 1733.7,
+    "max": 2448.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 40.0,
+    "avg": 40.6,
+    "max": 41.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 40.9,
+    "avg": 40.9,
+    "max": 40.9
+   },
+   "nvme1n1_temp": {
+    "min": 42.9,
+    "avg": 43.1,
+    "max": 43.9
+   },
+   "dimm0_temp": {
+    "min": 36.8,
+    "avg": 36.9,
+    "max": 37.0
+   },
+   "dimm1_temp": {
+    "min": 35.2,
+    "avg": 35.3,
+    "max": 35.5
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.4
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.4,
+    "max": 8.1
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 1.1,
+    "max": 10.2
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.3
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "settle_gpu_sustained": {
+   "cpu_temp": {
+    "min": 40.4,
+    "avg": 41.7,
+    "max": 45.4
+   },
+   "cpu_ccd_max": {
+    "min": 29.6,
+    "avg": 31.8,
+    "max": 35.4
+   },
+   "cpu_mhz_avg": {
+    "min": 605.0,
+    "avg": 1434.9,
+    "max": 3956.0
+   },
+   "cpu_mhz_max": {
+    "min": 605.0,
+    "avg": 4404.2,
+    "max": 5583.0
+   },
+   "cpu_load": {
+    "min": 0.4,
+    "avg": 0.7,
+    "max": 3.5
+   },
+   "gpu0_edge": {
+    "min": 38.0,
+    "avg": 39.9,
+    "max": 46.0
+   },
+   "gpu0_junction": {
+    "min": 45.0,
+    "avg": 47.3,
+    "max": 54.0
+   },
+   "gpu0_mem": {
+    "min": 47.0,
+    "avg": 50.1,
+    "max": 59.0
+   },
+   "gpu0_sclk": {
+    "min": 17.0,
+    "avg": 33.2,
+    "max": 1117.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 765.0,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 28.0,
+    "avg": 29.8,
+    "max": 37.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 49.7,
+    "max": 2126.0
+   },
+   "gpu0_busy": {
+    "min": 1.0,
+    "avg": 1.8,
+    "max": 24.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1411.0,
+    "avg": 1411.0,
+    "max": 1411.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 36.0,
+    "avg": 37.7,
+    "max": 40.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 33.9,
+    "avg": 36.3,
+    "max": 40.9
+   },
+   "nvme1n1_temp": {
+    "min": 39.9,
+    "avg": 41.6,
+    "max": 42.9
+   },
+   "dimm0_temp": {
+    "min": 33.0,
+    "avg": 35.1,
+    "max": 37.0
+   },
+   "dimm1_temp": {
+    "min": 31.5,
+    "avg": 33.7,
+    "max": 35.5
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 5.1
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.5,
+    "max": 5.4
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.2
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "gpu_sustained": {
+   "cpu_temp": {
+    "min": 40.8,
+    "avg": 42.6,
+    "max": 48.8
+   },
+   "cpu_ccd_max": {
+    "min": 31.6,
+    "avg": 33.8,
+    "max": 52.1
+   },
+   "cpu_mhz_avg": {
+    "min": 1222.0,
+    "avg": 2085.0,
+    "max": 5128.0
+   },
+   "cpu_mhz_max": {
+    "min": 5527.0,
+    "avg": 5567.2,
+    "max": 5603.0
+   },
+   "cpu_load": {
+    "min": 0.2,
+    "avg": 0.6,
+    "max": 20.0
+   },
+   "gpu0_edge": {
+    "min": 38.0,
+    "avg": 56.6,
+    "max": 59.0
+   },
+   "gpu0_junction": {
+    "min": 45.0,
+    "avg": 76.5,
+    "max": 79.0
+   },
+   "gpu0_mem": {
+    "min": 47.0,
+    "avg": 57.8,
+    "max": 64.0
+   },
+   "gpu0_sclk": {
+    "min": 1353.0,
+    "avg": 1813.1,
+    "max": 1849.0
+   },
+   "gpu0_mclk": {
+    "min": 772.0,
+    "avg": 1023.1,
+    "max": 1218.0
+   },
+   "gpu0_power_w": {
+    "min": 29.0,
+    "avg": 209.9,
+    "max": 229.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 1388.4,
+    "max": 1602.0
+   },
+   "gpu0_busy": {
+    "min": 16.0,
+    "avg": 99.4,
+    "max": 100.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1396.0,
+    "avg": 1537.6,
+    "max": 1588.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 36.0,
+    "avg": 38.2,
+    "max": 40.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 32.9,
+    "avg": 38.3,
+    "max": 40.9
+   },
+   "nvme1n1_temp": {
+    "min": 38.9,
+    "avg": 40.0,
+    "max": 40.9
+   },
+   "dimm0_temp": {
+    "min": 32.2,
+    "avg": 33.2,
+    "max": 34.2
+   },
+   "dimm1_temp": {
+    "min": 30.8,
+    "avg": 31.7,
+    "max": 32.8
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 10.4
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.4,
+    "max": 9.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.9,
+    "max": 12.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.4
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.3
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "cooldown": {
+   "cpu_temp": {
+    "min": 41.2,
+    "avg": 42.9,
+    "max": 50.2
+   },
+   "cpu_ccd_max": {
+    "min": 30.6,
+    "avg": 32.3,
+    "max": 34.9
+   },
+   "cpu_mhz_avg": {
+    "min": 809.0,
+    "avg": 1487.6,
+    "max": 4278.0
+   },
+   "cpu_mhz_max": {
+    "min": 3789.0,
+    "avg": 4608.8,
+    "max": 5574.0
+   },
+   "cpu_load": {
+    "min": 0.4,
+    "avg": 0.9,
+    "max": 12.2
+   },
+   "gpu0_edge": {
+    "min": 41.0,
+    "avg": 42.6,
+    "max": 51.0
+   },
+   "gpu0_junction": {
+    "min": 48.0,
+    "avg": 50.2,
+    "max": 59.0
+   },
+   "gpu0_mem": {
+    "min": 52.0,
+    "avg": 54.8,
+    "max": 65.0
+   },
+   "gpu0_sclk": {
+    "min": 17.0,
+    "avg": 21.2,
+    "max": 69.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 756.2,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 28.0,
+    "avg": 29.9,
+    "max": 34.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 383.9,
+    "max": 1494.0
+   },
+   "gpu0_busy": {
+    "min": 1.0,
+    "avg": 1.1,
+    "max": 4.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1412.0,
+    "avg": 1412.0,
+    "max": 1412.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 37.0,
+    "avg": 38.2,
+    "max": 39.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 36.9,
+    "avg": 38.8,
+    "max": 40.9
+   },
+   "nvme1n1_temp": {
+    "min": 40.9,
+    "avg": 41.1,
+    "max": 41.9
+   },
+   "dimm0_temp": {
+    "min": 33.8,
+    "avg": 34.2,
+    "max": 34.5
+   },
+   "dimm1_temp": {
+    "min": 32.2,
+    "avg": 32.6,
+    "max": 32.8
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.4,
+    "max": 8.2
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.8,
+    "max": 4.2
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.2
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  }
+ },
+ "columns": [
+  "t",
+  "time",
+  "phase",
+  "cpu_temp",
+  "cpu_ccd_max",
+  "cpu_mhz_avg",
+  "cpu_mhz_max",
+  "cpu_load",
+  "gpu0_edge",
+  "gpu0_junction",
+  "gpu0_mem",
+  "gpu0_sclk",
+  "gpu0_mclk",
+  "gpu0_power_w",
+  "gpu0_fan",
+  "gpu0_busy",
+  "gpu0_vram_mb",
+  "gpu0_pcie_gts",
+  "gpu0_pcie_width",
+  "gpu1_edge",
+  "gpu1_sclk",
+  "gpu1_power_w",
+  "gpu1_busy",
+  "nvme0n1_temp",
+  "nvme1n1_temp",
+  "dimm0_temp",
+  "dimm1_temp",
+  "disk_nvme0n1_rmbs",
+  "disk_nvme0n1_wmbs",
+  "disk_nvme0n1_busy",
+  "disk_nvme1n1_rmbs",
+  "disk_nvme1n1_wmbs",
+  "disk_nvme1n1_busy",
+  "psi_cpu",
+  "psi_mem",
+  "psi_io",
+  "swap_in_ps",
+  "swap_out_ps"
+ ],
+ "previous_run": "2026-11-29 23:41:08",
+ "comparison": {
+  "idle|sensors|CPU temp (avg)": {
+   "prev": 37.987,
+   "delta_pct": 8.6
+  },
+  "idle|sensors|GPU hotspot (avg)": {
+   "prev": 36.25,
+   "delta_pct": 2.1
+  },
+  "idle|sensors|GPU edge (avg)": {
+   "prev": 29.967,
+   "delta_pct": 4.4
+  },
+  "idle|sensors|CPU clock (avg)": {
+   "prev": 2206.7,
+   "delta_pct": 85.0
+  },
+  "idle|sensors|CPU load (avg)": {
+   "prev": 0.307,
+   "delta_pct": 361.6,
+   "delta_pts": 1.11
+  },
+  "gpu_graphics|vkmark|score": {
+   "prev": 44837.0,
+   "delta_pct": -6.8
+  },
+  "gpu_graphics|glmark2|score": {
+   "prev": 15319.0,
+   "delta_pct": 12.2
+  },
+  "gpu_graphics|gravitymark|score (vulkan)": {
+   "prev": 42034.0,
+   "delta_pct": -0.6
+  },
+  "gpu_graphics|gravitymark|avg FPS (vulkan)": {
+   "prev": 251.7,
+   "delta_pct": -0.6
+  },
+  "gpu_graphics|gravitymark|score (vulkan-compute)": {
+   "prev": 39579.0,
+   "delta_pct": -1.7
+  },
+  "gpu_graphics|gravitymark|avg FPS (vulkan-compute)": {
+   "prev": 237.0,
+   "delta_pct": -1.7
+  },
+  "gpu_graphics|gravitymark|score (vulkan-mesh)": {
+   "prev": 37641.0,
+   "delta_pct": -1.0
+  },
+  "gpu_graphics|gravitymark|avg FPS (vulkan-mesh)": {
+   "prev": 225.4,
+   "delta_pct": -1.0
+  },
+  "gpu_graphics|gravitymark|score (vulkan-rt)": {
+   "prev": 26770.0,
+   "delta_pct": -0.2
+  },
+  "gpu_graphics|gravitymark|avg FPS (vulkan-rt)": {
+   "prev": 160.3,
+   "delta_pct": -0.2
+  },
+  "gpu_graphics|gravitymark|score (opengl)": {
+   "prev": 43492.0,
+   "delta_pct": -0.1
+  },
+  "gpu_graphics|gravitymark|avg FPS (opengl)": {
+   "prev": 260.4,
+   "delta_pct": -0.1
+  },
+  "gpu_compute|clpeak|fp32 compute (Vulkan)": {
+   "prev": 39000.0,
+   "delta_pct": 0.0
+  },
+  "gpu_compute|clpeak|fp16 compute (Vulkan)": {
+   "prev": 38800.0,
+   "delta_pct": 0.0
+  },
+  "gpu_compute|clpeak|fp64 compute (Vulkan)": {
+   "prev": 636.0,
+   "delta_pct": -0.3
+  },
+  "gpu_compute|clpeak|fp16/fp32 mixed compute (Vulkan)": {
+   "prev": 39100.0,
+   "delta_pct": 0.0
+  },
+  "gpu_compute|clpeak|fp16 matrix (WMMA/coopmat) (Vulkan)": {
+   "prev": 72900.0,
+   "delta_pct": 0.0
+  },
+  "gpu_compute|clpeak|int8 dot product (Vulkan)": {
+   "prev": 69700.0,
+   "delta_pct": 2.7
+  },
+  "gpu_compute|clpeak|global memory bandwidth (Vulkan)": {
+   "prev": 560.0,
+   "delta_pct": -0.2
+  },
+  "gpu_compute|clpeak|PCIe transfer (best direction) (Vulkan)": {
+   "prev": 28.1,
+   "delta_pct": 0.0
+  },
+  "gpu_compute|clpeak|fp32 compute (OpenCL)": {
+   "prev": 37100.0,
+   "delta_pct": -0.3
+  },
+  "gpu_compute|clpeak|fp16 compute (OpenCL)": {
+   "prev": 37100.0,
+   "delta_pct": -0.5
+  },
+  "gpu_compute|clpeak|fp16/fp32 mixed compute (OpenCL)": {
+   "prev": 36600.0,
+   "delta_pct": -2.2
+  },
+  "gpu_compute|clpeak|int8 dot product (OpenCL)": {
+   "prev": 67200.0,
+   "delta_pct": 0.6
+  },
+  "gpu_compute|clpeak|global memory bandwidth (OpenCL)": {
+   "prev": 559.0,
+   "delta_pct": 0.0
+  },
+  "gpu_compute|clpeak|PCIe transfer (best direction) (OpenCL)": {
+   "prev": 21.0,
+   "delta_pct": -1.0
+  },
+  "gpu_sustained|furmark|avg FPS": {
+   "prev": 194.0,
+   "changed": "not compared: settings changed (render_size 1261x1390 -> 2560x1440, window None -> fullscreen)"
+  },
+  "gpu_sustained|furmark|min FPS": {
+   "prev": 191.0,
+   "changed": "not compared: settings changed (render_size 1261x1390 -> 2560x1440, window None -> fullscreen)"
+  },
+  "gpu_sustained|furmark|max FPS": {
+   "prev": 202.0,
+   "changed": "not compared: settings changed (render_size 1261x1390 -> 2560x1440, window None -> fullscreen)"
+  },
+  "gpu_sustained|furmark|max GPU temperature (FurMark's sensor)": {
+   "prev": 59.0,
+   "changed": "not compared: settings changed (render_size 1261x1390 -> 2560x1440, window None -> fullscreen)"
+  },
+  "gpu_sustained|furmark|max core clock (FurMark's sensor)": {
+   "prev": 1836.0,
+   "changed": "not compared: settings changed (render_size 1261x1390 -> 2560x1440, window None -> fullscreen)"
+  },
+  "cooldown|sensors|CPU temp (end)": {
+   "prev": 40.145,
+   "changed": "not compared: settings changed (after cpu,disk,gpu,mem,net -> gpu)"
+  },
+  "cooldown|sensors|GPU hotspot (end)": {
+   "prev": 46.6,
+   "changed": "not compared: settings changed (after cpu,disk,gpu,mem,net -> gpu)"
+  },
+  "cooldown|sensors|GPU edge (end)": {
+   "prev": 39.25,
+   "changed": "not compared: settings changed (after cpu,disk,gpu,mem,net -> gpu)"
+  },
+  "cooldown|sensors|CPU clock (end)": {
+   "prev": 1125.15,
+   "changed": "not compared: settings changed (after cpu,disk,gpu,mem,net -> gpu)"
+  },
+  "cooldown|sensors|CPU load (end)": {
+   "prev": 0.37,
+   "changed": "not compared: settings changed (after cpu,disk,gpu,mem,net -> gpu)"
+  },
+  "cooldown|sensors|CPU time to idle+3 \u00b0C": {
+   "prev": 26.0,
+   "changed": "not compared: settings changed (after cpu,disk,gpu,mem,net -> gpu)"
+  }
+ },
+ "history": {
+  "idle|sensors|CPU temp (avg)": {
+   "n": 5,
+   "median": 38.147,
+   "min": 37.987,
+   "max": 42.65
+  },
+  "idle|sensors|GPU hotspot (avg)": {
+   "n": 5,
+   "median": 36.25,
+   "min": 33.117,
+   "max": 40.933
+  },
+  "idle|sensors|GPU edge (avg)": {
+   "n": 5,
+   "median": 29.967,
+   "min": 27.567,
+   "max": 34.683
+  },
+  "idle|sensors|CPU clock (avg)": {
+   "n": 5,
+   "median": 2054.983,
+   "min": 2016.183,
+   "max": 2344.9
+  },
+  "idle|sensors|CPU load (avg)": {
+   "n": 5,
+   "median": 0.425,
+   "min": 0.307,
+   "max": 0.777
+  },
+  "gpu_graphics|vkmark|score": {
+   "n": 3,
+   "median": 44837.0,
+   "min": 44780.0,
+   "max": 44876.0
+  },
+  "gpu_graphics|glmark2|score": {
+   "n": 3,
+   "median": 15308.0,
+   "min": 15301.0,
+   "max": 15319.0
+  },
+  "gpu_graphics|gravitymark|score (vulkan)": {
+   "n": 3,
+   "median": 42034.0,
+   "min": 41973.0,
+   "max": 42045.0
+  },
+  "gpu_graphics|gravitymark|avg FPS (vulkan)": {
+   "n": 3,
+   "median": 251.7,
+   "min": 251.3,
+   "max": 251.7
+  },
+  "gpu_graphics|gravitymark|score (vulkan-compute)": {
+   "n": 3,
+   "median": 39521.0,
+   "min": 39508.0,
+   "max": 39579.0
+  },
+  "gpu_graphics|gravitymark|avg FPS (vulkan-compute)": {
+   "n": 3,
+   "median": 236.6,
+   "min": 236.6,
+   "max": 237.0
+  },
+  "gpu_graphics|gravitymark|score (vulkan-mesh)": {
+   "n": 3,
+   "median": 37611.0,
+   "min": 37577.0,
+   "max": 37641.0
+  },
+  "gpu_graphics|gravitymark|avg FPS (vulkan-mesh)": {
+   "n": 3,
+   "median": 225.2,
+   "min": 225.0,
+   "max": 225.4
+  },
+  "gpu_graphics|gravitymark|score (vulkan-rt)": {
+   "n": 3,
+   "median": 26770.0,
+   "min": 26712.0,
+   "max": 26770.0
+  },
+  "gpu_graphics|gravitymark|avg FPS (vulkan-rt)": {
+   "n": 3,
+   "median": 160.3,
+   "min": 159.9,
+   "max": 160.3
+  },
+  "gpu_graphics|gravitymark|score (opengl)": {
+   "n": 3,
+   "median": 43430.0,
+   "min": 43404.0,
+   "max": 43492.0
+  },
+  "gpu_graphics|gravitymark|avg FPS (opengl)": {
+   "n": 3,
+   "median": 260.0,
+   "min": 259.9,
+   "max": 260.4
+  }
+ },
+ "plan": {
+  "mode": "full",
+  "gpu": {
+   "resolution": [
+    2560,
+    1440
+   ],
+   "why": {
+    "resolution": "native mode of the largest monitor on the benchmarked GPU",
+    "vkmark_size": "same as the monitor",
+    "gravitymark_modes": "every renderer this GPU supports (from vulkaninfo)",
+    "sustained_secs": "heat-soak length",
+    "furmark_window": "fullscreen on the benchmarked GPU's monitor: a tiled window's size varies with what else is open, and FurMark's FPS scales with the pixel count",
+    "clpeak_tests": "full run adds double/mixed precision, int8 dot product, matrix cores and PCIe transfer; runs on the benchmarked GPU only, through every API clpeak supports (Vulkan, OpenCL)"
+   },
+   "vkmark_size": [
+    2560,
+    1440
+   ],
+   "gravitymark_modes": [
+    {
+     "name": "vulkan",
+     "args": [
+      "-vk"
+     ],
+     "why": "Vulkan rasterisation"
+    },
+    {
+     "name": "vulkan-compute",
+     "args": [
+      "-vk",
+      "-raster",
+      "1"
+     ],
+     "why": "Vulkan compute-shader rasteriser"
+    },
+    {
+     "name": "vulkan-mesh",
+     "args": [
+      "-vk",
+      "-meshlet",
+      "1"
+     ],
+     "why": "VK_EXT_mesh_shader supported"
+    },
+    {
+     "name": "vulkan-rt",
+     "args": [
+      "-vk",
+      "-raytracing",
+      "1"
+     ],
+     "why": "hardware ray tracing supported"
+    },
+    {
+     "name": "opengl",
+     "args": [
+      "-gl"
+     ],
+     "why": "OpenGL path, for comparison with Vulkan"
+    }
+   ],
+   "sustained_secs": 300,
+   "furmark_window": "fullscreen",
+   "clpeak_tests": [
+    "fp32",
+    "fp16",
+    "bandwidth",
+    "fp64",
+    "mixed",
+    "int8",
+    "matrix",
+    "transfer"
+   ]
+  },
+  "method": {
+   "order": "short tests first, sustained tests last",
+   "why": {
+    "order": "CPU / memory / disk / GPU / network tests run while everything is cool; the CPU and GPU heat-soak tests come last so no short test inherits their heat",
+    "settle": "before each sustained test, wait for the CPU (and GPU) to cool back to the idle baseline",
+    "repeat": "short tests run once; their spread comes from per-second data within the run",
+    "unstable_cv": "results whose spread (coefficient of variation) is above this are marked low confidence"
+   },
+   "settle": "until within 3 \u00b0C of idle, max 180 s",
+   "repeat": 1,
+   "unstable_cv": "5%"
+  },
+  "cpu": {
+   "cores": 8,
+   "threads": 16
+  }
+ },
+ "crosschecks": [
+  {
+   "quantity": "GPU peak edge temperature (sustained load)",
+   "unit": "\u00b0C",
+   "sources": [
+    {
+     "tool": "sensors",
+     "metric": "edge temp max (hwmon)",
+     "value": 59.0,
+     "rank": 1,
+     "trust": "amdgpu hwmon read by this script every second",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "\u00b0C",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "amdgpu_top",
+     "metric": "edge temp max",
+     "value": 59,
+     "rank": 2,
+     "trust": "SMU metrics table",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "\u00b0C",
+     "impossible": false,
+     "vs_reference_pct": 0.0
+    },
+    {
+     "tool": "furmark",
+     "metric": "max temperature",
+     "value": 59.0,
+     "rank": 3,
+     "trust": "FurMark's own GPU monitor plugin",
+     "phase": "gpu_sustained",
+     "note": "FurMark reports the edge sensor, not the hotter junction/hotspot",
+     "unit": "\u00b0C",
+     "impossible": false,
+     "vs_reference_pct": 0.0
+    }
+   ],
+   "reference": "sensors",
+   "spread_pct": 0.0,
+   "threshold_pct": 8,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 8% (largest gap 0.0%). Note: the junction (hotspot) sensor always reads higher than edge; throttling uses junction."
+  },
+  {
+   "quantity": "GPU peak core clock (sustained load)",
+   "unit": "MHz",
+   "sources": [
+    {
+     "tool": "sensors",
+     "metric": "core clock max (sysfs)",
+     "value": 1849.0,
+     "rank": 1,
+     "trust": "amdgpu pp_dpm_sclk / hwmon",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "MHz",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "amdgpu_top",
+     "metric": "GFX_SCLK max",
+     "value": 1889,
+     "rank": 2,
+     "trust": "SMU metrics table",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "MHz",
+     "impossible": false,
+     "vs_reference_pct": 2.2
+    },
+    {
+     "tool": "furmark",
+     "metric": "max core clock",
+     "value": 1845.0,
+     "rank": 3,
+     "trust": "FurMark's own GPU monitor plugin",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "MHz",
+     "impossible": false,
+     "vs_reference_pct": -0.2
+    }
+   ],
+   "reference": "sensors",
+   "spread_pct": 2.2,
+   "threshold_pct": 6,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 6% (largest gap 2.2%). Clock readings are consistent."
+  },
+  {
+   "quantity": "GPU peak board power (sustained load)",
+   "unit": "W",
+   "sources": [
+    {
+     "tool": "sensors",
+     "metric": "power max (hwmon)",
+     "value": 229.0,
+     "rank": 1,
+     "trust": "amdgpu hwmon power1_average/input",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "W",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "amdgpu_top",
+     "metric": "power max",
+     "value": 222,
+     "rank": 2,
+     "trust": "SMU metrics table",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "W",
+     "impossible": false,
+     "vs_reference_pct": -3.1
+    }
+   ],
+   "reference": "sensors",
+   "spread_pct": 3.1,
+   "threshold_pct": 10,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 10% (largest gap 3.1%). Power readings are consistent."
+  },
+  {
+   "quantity": "GPU global memory bandwidth",
+   "unit": "GB/s",
+   "sources": [
+    {
+     "tool": "clpeak",
+     "metric": "global memory bandwidth (Vulkan)",
+     "value": 559.0,
+     "rank": 1,
+     "trust": "RADV/Vulkan compute is the mature, game-tested path on Mesa",
+     "phase": "gpu_compute",
+     "note": "90% of the theoretical peak (80-95% is typical)",
+     "unit": "GB/s",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "clpeak",
+     "metric": "global memory bandwidth (OpenCL)",
+     "value": 559.0,
+     "rank": 2,
+     "trust": "OpenCL (rusticl / vendor runtime); a younger path on Mesa, may trail Vulkan",
+     "phase": "gpu_compute",
+     "note": "90% of the theoretical peak (80-95% is typical)",
+     "unit": "GB/s",
+     "impossible": false,
+     "vs_reference_pct": 0.0
+    }
+   ],
+   "reference": "clpeak",
+   "spread_pct": 0.0,
+   "threshold_pct": 15,
+   "ceiling": {
+    "value": 623,
+    "why": "amdgpu reports 623 GB/s peak VRAM bandwidth (bus width x memory clock)"
+   },
+   "severity": "info",
+   "verdict": "Tools agree within 15% (largest gap 0.0%). Both compute APIs reach the same hardware limit."
+  },
+  {
+   "quantity": "GPU fp32 compute",
+   "unit": "GFLOPS",
+   "sources": [
+    {
+     "tool": "clpeak",
+     "metric": "fp32 compute (Vulkan)",
+     "value": 39000.0,
+     "rank": 1,
+     "trust": "RADV/Vulkan compute is the mature, game-tested path on Mesa",
+     "phase": "gpu_compute",
+     "note": null,
+     "unit": "GFLOPS",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "clpeak",
+     "metric": "fp32 compute (OpenCL)",
+     "value": 37000.0,
+     "rank": 2,
+     "trust": "OpenCL (rusticl / vendor runtime); a younger path on Mesa, may trail Vulkan",
+     "phase": "gpu_compute",
+     "note": null,
+     "unit": "GFLOPS",
+     "impossible": false,
+     "vs_reference_pct": -5.1
+    }
+   ],
+   "reference": "clpeak",
+   "spread_pct": 5.1,
+   "threshold_pct": 15,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 15% (largest gap 5.1%). Both compute APIs reach the same hardware limit."
+  },
+  {
+   "quantity": "GPU graphics scores",
+   "unit": "points",
+   "sources": [
+    {
+     "tool": "vkmark",
+     "metric": "score",
+     "value": 41810.0,
+     "rank": 1,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "glmark2",
+     "metric": "score",
+     "value": 17185.0,
+     "rank": 2,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -58.9
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (vulkan)",
+     "value": 41800.0,
+     "rank": 3,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -0.0
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (vulkan-compute)",
+     "value": 38890.0,
+     "rank": 4,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -7.0
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (vulkan-mesh)",
+     "value": 37271.0,
+     "rank": 5,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -10.9
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (vulkan-rt)",
+     "value": 26726.0,
+     "rank": 6,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -36.1
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (opengl)",
+     "value": 43432.0,
+     "rank": 7,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": 3.9
+    }
+   ],
+   "reference": "vkmark",
+   "spread_pct": 0.0,
+   "threshold_pct": 0,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Each suite uses its own scale, so these can't be compared with each other. Compare each one with your previous runs or other systems running the same version and settings."
+  }
+ ],
+ "coverage": [
+  {
+   "tool": "sysbench",
+   "component": "cpu",
+   "pool": "required",
+   "status": "not-needed",
+   "detail": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "stress-ng",
+   "component": "cpu",
+   "pool": "required",
+   "status": "not-needed",
+   "detail": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "fio",
+   "component": "disk",
+   "pool": "required",
+   "status": "not-needed",
+   "detail": "disk benchmarks not selected"
+  },
+  {
+   "tool": "vkmark",
+   "component": "gpu",
+   "pool": "required",
+   "status": "ran",
+   "detail": "GPU graphics"
+  },
+  {
+   "tool": "iproute2",
+   "component": "net",
+   "pool": "required",
+   "status": "not-needed",
+   "detail": "net benchmarks not selected"
+  },
+  {
+   "tool": "7zip",
+   "component": "cpu",
+   "pool": "optional",
+   "status": "not-needed",
+   "detail": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "y-cruncher",
+   "component": "cpu",
+   "pool": "optional",
+   "status": "not-needed",
+   "detail": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "gcc",
+   "component": "mem",
+   "pool": "optional",
+   "status": "not-needed",
+   "detail": "mem benchmarks not selected"
+  },
+  {
+   "tool": "glmark2",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "GPU graphics"
+  },
+  {
+   "tool": "clinfo",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "used as helper / monitor"
+  },
+  {
+   "tool": "clpeak",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "GPU compute (clpeak: Vulkan + OpenCL)"
+  },
+  {
+   "tool": "opencl-mesa",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "used as helper / monitor"
+  },
+  {
+   "tool": "furmark",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "GPU sustained load (300 s)"
+  },
+  {
+   "tool": "gravitymark",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "GPU graphics"
+  },
+  {
+   "tool": "filefrag",
+   "component": "disk",
+   "pool": "optional",
+   "status": "not-needed",
+   "detail": "disk benchmarks not selected"
+  },
+  {
+   "tool": "iperf3",
+   "component": "net",
+   "pool": "optional",
+   "status": "not-needed",
+   "detail": "net benchmarks not selected"
+  },
+  {
+   "tool": "ethtool",
+   "component": "net",
+   "pool": "optional",
+   "status": "not-needed",
+   "detail": "net benchmarks not selected"
+  },
+  {
+   "tool": "turbostat",
+   "component": "cpu",
+   "pool": "optional",
+   "status": "not-needed",
+   "detail": "cpu benchmarks not selected"
+  },
+  {
+   "tool": "nvidia-smi",
+   "component": "gpu",
+   "pool": "hardware-specific",
+   "status": "no-hardware",
+   "detail": "no NVIDIA GPU detected"
+  },
+  {
+   "tool": "amdgpu_top",
+   "component": "gpu",
+   "pool": "hardware-specific",
+   "status": "ran",
+   "detail": "used as helper / monitor (gpu_graphics, gpu_compute, gpu_sustained)"
+  },
+  {
+   "tool": "intel_gpu_top",
+   "component": "gpu",
+   "pool": "hardware-specific",
+   "status": "no-hardware",
+   "detail": "no Intel GPU detected"
+  },
+  {
+   "tool": "nvme-cli",
+   "component": "disk",
+   "pool": "hardware-specific",
+   "status": "not-needed",
+   "detail": "disk benchmarks not selected"
+  },
+  {
+   "tool": "iw",
+   "component": "net",
+   "pool": "hardware-specific",
+   "status": "not-needed",
+   "detail": "net benchmarks not selected"
+  }
+ ],
+ "ledger": {
+  "amdgpu_top": {
+   "attempts": 3,
+   "ok": 3,
+   "phases": [
+    "gpu_graphics",
+    "gpu_compute",
+    "gpu_sustained"
+   ],
+   "skipped": []
+  },
+  "vkmark": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [
+    "gpu_graphics"
+   ],
+   "skipped": []
+  },
+  "glmark2": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [
+    "gpu_graphics"
+   ],
+   "skipped": []
+  },
+  "gravitymark": {
+   "attempts": 5,
+   "ok": 5,
+   "phases": [
+    "gpu_graphics"
+   ],
+   "skipped": []
+  },
+  "clinfo": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [],
+   "skipped": []
+  },
+  "opencl-mesa": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [],
+   "skipped": []
+  },
+  "clpeak": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [
+    "gpu_compute"
+   ],
+   "skipped": []
+  },
+  "furmark": {
+   "attempts": 1,
+   "ok": 0,
+   "phases": [
+    "gpu_sustained"
+   ],
+   "skipped": []
+  }
+ }
+}

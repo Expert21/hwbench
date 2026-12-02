@@ -15,6 +15,7 @@ import re
 from . import hw as HW
 from . import memsweep as MS
 from . import tools as T
+from .util import slurp
 
 GIB = 1 << 30
 
@@ -143,6 +144,7 @@ def disk_plan(args, quick: bool, ram: int) -> dict:
                                                           "a fixed time")
     _why(p, "write_cap_secs", 300, "safety limit so a failing drive can't hang the run")
     _why(p, "other_secs", 10 if quick else 30, "read phases run for a fixed time (reads don't wear the drive)")
+    _why(p, "read_ramp_secs", 2, "the first seconds of each read (queue filling, drive waking up) aren't measured")
     return p
 
 
@@ -174,6 +176,8 @@ def gpu_plan(hw, specs: dict, tools, quick: bool) -> dict:
         "every renderer this GPU supports (from vulkaninfo)" if not quick else "quick run: Vulkan only")
 
     _why(p, "sustained_secs", 60 if quick else 300, "heat-soak length")
+    _why(p, "furmark_window", "fullscreen", "fullscreen on the benchmarked GPU's monitor: a tiled window's size "
+         "varies with what else is open, and FurMark's FPS scales with the pixel count")
     _why(p, "clpeak_tests", ["fp32", "fp16", "bandwidth"] +
          ([] if quick else ["fp64", "mixed", "int8", "matrix", "transfer"]),
          "full run adds double/mixed precision, int8 dot product, matrix cores and PCIe transfer; "
@@ -193,12 +197,12 @@ def net_route(host: str) -> dict:
     out["local"] = iface == "lo" or r.stdout.startswith("local ")
     out["wireless"] = os.path.isdir(f"/sys/class/net/{iface}/wireless")
     try:
-        sp = int(open(f"/sys/class/net/{iface}/speed").read().strip())
+        sp = int(slurp(f"/sys/class/net/{iface}/speed").strip())
         out["link_mbps"] = sp if sp > 0 else None
     except (OSError, ValueError):
         pass
     try:
-        out["mtu"] = int(open(f"/sys/class/net/{iface}/mtu").read().strip())
+        out["mtu"] = int(slurp(f"/sys/class/net/{iface}/mtu").strip())
     except (OSError, ValueError):
         pass
     return out
@@ -213,7 +217,7 @@ def physical_nics() -> list[dict]:
             continue   # lo, bridges, veth, tun ...
         drv = os.path.basename(os.path.realpath(os.path.join(path, "device", "driver")))
         try:
-            state = open(os.path.join(path, "operstate")).read().strip()
+            state = slurp(os.path.join(path, "operstate")).strip()
         except OSError:
             state = "unknown"
         out.append({"name": name, "wireless": os.path.isdir(os.path.join(path, "wireless")),
@@ -291,7 +295,7 @@ def remote_plan(args, quick: bool) -> dict:
         mtu = rt.get("mtu") or 1500
         _why(p, "link_mbps", rt["link_mbps"], f"negotiated link speed of {rt['iface']} (sysfs)")
         _why(p, "tcp_max_mbps", _tcp_max(rt["link_mbps"], mtu), f"best possible TCP throughput on a "
-             f"{rt['link_mbps']} Mb/s link with MTU {mtu} after Ethernet/IP/TCP overhead")
+             f"{rt['link_mbps']} Mbit/s link with MTU {mtu} after Ethernet/IP/TCP overhead")
     _why(p, "wireless", rt["wireless"], "Wi-Fi speed varies with signal; no fixed ceiling" if rt["wireless"]
          else "wired link")
     p["local"] = rt["local"]
@@ -317,13 +321,30 @@ def build(hw, specs: dict, tools, args) -> dict:
         plan["gpu"] = gpu_plan(hw, specs, tools, quick)
     if "net" in comps:
         plan["net"] = net_plan(args, quick, tools)
+    plan["method"] = method_plan(args, quick)
     return plan
+
+
+def method_plan(args, quick: bool) -> dict:
+    """How results are measured, across components (order, cool-down, repeats, spread)."""
+    p: dict = {}
+    _why(p, "order", "short tests first, sustained tests last",
+         "CPU / memory / disk / GPU / network tests run while everything is cool; the CPU and GPU heat-soak "
+         "tests come last so no short test inherits their heat")
+    _why(p, "settle", f"until within 3 °C of idle, max {60 if quick else 180} s",
+         "before each sustained test, wait for the CPU (and GPU) to cool back to the idle baseline")
+    n = int(getattr(args, "repeat", 1) or 1)
+    _why(p, "repeat", n, "short tests run once; their spread comes from per-second data within the run"
+         if n == 1 else "--repeat: short tests run this many times; the median is reported")
+    _why(p, "unstable_cv", "5%", "results whose spread (coefficient of variation) is above this are marked "
+                                 "low confidence")
+    return p
 
 
 def summary_rows(plan: dict) -> list[tuple[str, str, str]]:
     """(component, option, 'value - why') rows for the reports."""
     rows = []
-    for comp in ("cpu", "mem", "disk", "gpu", "net", "consent"):
+    for comp in ("method", "cpu", "mem", "disk", "gpu", "net", "consent"):
         p = plan.get(comp)
         if not p:
             continue
@@ -361,5 +382,8 @@ def summary_rows(plan: dict) -> list[tuple[str, str, str]]:
                 v = ", ".join(m["name"] for m in v)
             elif isinstance(v, list):
                 v = "x".join(map(str, v)) if k in ("resolution", "vkmark_size") else ", ".join(map(str, v))
+            elif k in ("file_size", "seqwrite_io_size", "randwrite_io_size") and isinstance(v, str) \
+                    and v[-1:] in "KMGT":
+                v = f"{v[:-1]} {v[-1]}iB"   # fio sizes are binary: 16G = 16 GiB
             rows.append((comp, k, f"{v}" + (f" - {why[k]}" if k in why else "")))
     return rows

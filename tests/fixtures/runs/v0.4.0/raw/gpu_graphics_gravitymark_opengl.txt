@@ -1,0 +1,56 @@
+$ /opt/gravitymark/bin/GravityMark.x64 -gl -benchmark 1 -close 1 -count 1 -fullscreen 0 -width 2560 -height 1440 -temporal 1 -fps 0 -info 0 -sensors 0
+# exit=0 timed_out=False
+M:      0 us: ../data.zip: 313 files
+M:    221 us: Temporal antialiasing
+M:    225 us: No Render Statistics
+M:   2.12 ms: Build Date: Jun 20 2025
+M:   2.14 ms: Build Info: version=20250429; linux; x64; release; vk=1; gl=45; gles=32; cu=1; fusion
+M:   2.15 ms: Build Version: 1.89
+M: 110.01 ms: Name: Micro-Star International Co., Ltd. B650 GAMING PLUS WIFI (MS-7E26) MS-7E26
+M: 110.03 ms: System: Omarchy
+M: 110.04 ms: Kernel: Linux 7.2.15-4-omarchy x86_64
+M: 110.04 ms: Memory: 30.25 GB
+M: 110.05 ms: Uptime: 2 days 4:47
+M: 110.06 ms: CPU: AMD Ryzen 7 9700X 8-Core Processor
+M: 110.06 ms: GPU 0: [AMD/ATI] Granite Ridge [Radeon 610M] (rev c5)
+M: 110.07 ms: Device: VEN_1002&DEV_13C0&SUBSYS_7E261462
+M: 110.07 ms: Memory: 512.00 MB
+M: 110.07 ms: GPU 1: [AMD/ATI] Navi 32 [Radeon RX 7700 XT / 7800 XT] (rev c8)
+M: 110.08 ms: Device: VEN_1002&DEV_747E&SUBSYS_78011EAE
+M: 110.08 ms: Memory: 15.98 GB
+M: 110.28 ms: Desktop: 5120x1440 1.0
+M: 110.29 ms: Screen 0: 2560x1440 0 0 HDMI-A-1
+M: 110.30 ms: Screen 1: 2560x1440 2560 0 DP-3
+M: 110.32 ms: Creating 2560x1440 OpenGL Window
+M: 154.79 ms: Using Fetch Mode
+M: 174.52 ms: Device: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)
+M: 174.53 ms: Vendor: AMD
+M: 174.54 ms: Version: 4.6 (Core Profile) Mesa 26.2.5-arch1.1
+M: 174.71 ms: Video Memory: 14.84 GB
+M: 174.71 ms: Max Uniform Size: 2.00 GB
+M: 174.72 ms: Max Storage Size: 2.00 GB
+M: 174.72 ms: Creating SceneManager
+M: 250.50 ms: Creating RenderManager
+M: 405.35 ms: Rasterization Mode
+M: 405.38 ms: Creating Scene
+M: 916.51 ms: Creating 200,000 Asteroids
+M: 964.16 ms: Updating Scene
+M:   1.044 s: GravityMark 1.89 OpenGL is Ready in 1.0 s
+M:   1.044 s: Starting 2560x1440 OpenGL Benchmark
+M:   1.044 s: Close when finished
+M:   1.044 s: Count: 1
+M:   1.045 s: Resizing 2560x1440 frame
+M:  2:48.060: Benchmark Finished
+M:  2:48.060: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)
+M:  2:48.060: API: OpenGL
+M:  2:48.060: Platform: Linux
+M:  2:48.060: Resolution: 2560x1440
+M:  2:48.060: Antialiasing: Temporal
+M:  2:48.060: Asteroids: 200,000
+M:  2:48.060: Score: 43492
+M:  2:48.060: Time: 167.0 s
+M:  2:48.060: FPS: 260.4
+M:  2:48.078: Clearing Scene
+M:  2:48.232: GravityMark 1.89 Done
+
+

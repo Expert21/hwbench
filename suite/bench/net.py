@@ -47,16 +47,32 @@ def _route_step(ph, host: str) -> dict:
     return _step(ph, "route", "Route to server", "ok", ev, on_link=not via, iface=dev.group(1))
 
 
-def _ping_step(ctx, ph, host: str, count: int) -> None:
-    ping = shutil.which("ping")
+def parse_ping(text: str) -> dict:
+    """`ping -q` summary -> {sent, received, errors, loss_pct, avg_ms, max_ms, mdev_ms}; missing values are None."""
+    t = text or ""
+    return {"sent": num(r"(\d+) packets transmitted", t), "received": num(r"(\d+) received", t),
+            "errors": num(r"\+(\d+) errors", t) or 0, "loss_pct": num(r"([\d.]+)% packet loss", t),
+            "avg_ms": num(r"= [\d.]+/([\d.]+)/", t), "max_ms": num(r"= [\d.]+/[\d.]+/([\d.]+)/", t),
+            "mdev_ms": num(r"= [\d.]+/[\d.]+/[\d.]+/([\d.]+)", t)}
+
+
+def parse_iperf3_json(text: str) -> dict:
+    """iperf3 -J output (possibly with text around it) -> the JSON object, or {} if there is none."""
+    t = text or ""
+    try:
+        return json.loads(t[t.index("{"):t.rindex("}") + 1])
+    except ValueError:
+        return {}
+
+
+def _ping_step(ctx, ph, host: str, count: int, ping: str | None = None) -> None:
+    ping = ping or shutil.which("ping")
     if not ping:
         _step(ph, "icmp_echo", "ICMP echo (ping)", "skipped", "ping is not installed")
         return
     r = ctx.exec([ping, "-c", str(count), "-i", "0.2", "-q", host], timeout=count + 30, raw_name="net_ping")
-    sent = num(r"(\d+) packets transmitted", r.output)
-    got = num(r"(\d+) received", r.output)
-    errs = num(r"\+(\d+) errors", r.output) or 0
-    loss = num(r"([\d.]+)% packet loss", r.output)
+    pg = parse_ping(r.output)
+    sent, got, errs, loss = pg["sent"], pg["received"], pg["errors"], pg["loss_pct"]
     if sent is None:
         _step(ph, "icmp_echo", "ICMP echo (ping)", "failed",
               f"ping didn't run: {r.describe_failure() or r.output.strip()[:160]}")
@@ -68,9 +84,7 @@ def _ping_step(ctx, ph, host: str, count: int) -> None:
         _step(ph, "icmp_echo", "ICMP echo (ping)", "failed", base + how,
               sent=sent, received=0, errors=errs)
         return
-    m = num(r"= [\d.]+/([\d.]+)/", r.output)
-    mx = num(r"= [\d.]+/[\d.]+/([\d.]+)/", r.output)
-    jit = num(r"= [\d.]+/[\d.]+/[\d.]+/([\d.]+)", r.output)
+    m, mx, jit = pg["avg_ms"], pg["max_ms"], pg["mdev_ms"]
     status = "ok" if not loss else "partial"
     _step(ph, "icmp_echo", "ICMP echo (ping)", status,
           base + f" ({loss:g}% loss), avg {m:g} ms, max {mx:g} ms", sent=sent, received=got, errors=errs)
@@ -110,11 +124,7 @@ def _iperf(ctx, ip: str, host: str, secs: int, streams: int, reverse: bool, raw:
            "--get-server-output"] + (["-R"] if reverse else [])
     for attempt in range(3):
         r = ctx.exec(cmd, timeout=secs + 40, raw_name=raw)
-        try:
-            out = r.stdout
-            data = json.loads(out[out.index("{"):out.rindex("}") + 1])
-        except ValueError:
-            data = {}
+        data = parse_iperf3_json(r.stdout)
         err = data.get("error") or ""
         if "busy" in err.lower() and attempt < 2:   # server still finishing the previous test
             time.sleep(3)
@@ -265,3 +275,81 @@ def run_net(ctx, host: str) -> None:
             bad = [s["step"] for s in ph.extra["steps"] if s["status"] == "failed"]
             ph.note("failed step(s): " + ", ".join(bad) + " - see Network test steps")
             ph._failures += len(bad)   # phase shows "partial"; these are steps, not tool failures
+
+
+# ------------------------------------------------------------------ reanalysis of stored runs
+
+def raw_result(path: str):
+    """Last command recorded in a raw/<name>.txt file -> CmdResult."""
+    from ..util import CmdResult
+    with open(path, errors="replace") as f:
+        txt = f.read()
+    last = txt.split("\n$ ")[-1].lstrip("$ ")
+    m = re.match(r"(.*)\n# exit=(-?\d+) timed_out=(\w+)\n", last)
+    if not m:
+        return CmdResult([], 1, last, "")
+    out, _, err = last[m.end():].partition("\n# --- stderr ---\n")
+    return CmdResult(m.group(1).split(), int(m.group(2)), out, err, timed_out=m.group(3) == "True")
+
+
+def reparse(ph: dict, raw_dir: str, specs: dict, add) -> None:
+    """Rebuild the step log of a network phase from its raw files (runs made before steps existed)."""
+    import os
+    if ph["name"] != "net" or (ph.get("extra") or {}).get("steps"):
+        return
+
+    class _P:   # the bits of a Phase the net helpers use
+        def __init__(self):
+            self.extra = {"steps": []}
+
+        def add(self, metric, value, unit, tool, better="higher"):
+            add(ph, metric, value, unit, tool, better)
+    P = _P()
+    ph.setdefault("extra", {})
+    host = (ph["extra"].get("settings") or {}).get("host") or ph["title"].rsplit(" ", 1)[-1]
+    rt = ph["extra"].get("route") or {}
+    _step(P, "route", "Route to server", "ok" if rt.get("iface") else "skipped",
+          f"via {rt['iface']} (from the run plan; gateway not recorded by this run)" if rt.get("iface")
+          else "not recorded by this run")
+    ping_raw = os.path.join(raw_dir, "net_ping.txt")
+    if os.path.exists(ping_raw):
+        ph["results"] = [r for r in ph["results"] if r["tool"] != "ping"]   # re-derived below
+
+        class _C:
+            def exec(self, *a, **k):
+                return raw_result(ping_raw)
+        _ping_step(_C(), P, host, 0, ping="ping")   # replays the stored output
+    _step(P, "arp", "Link-layer neighbour (ARP)", "skipped", "not recorded by this run (added in 0.3.1-2)")
+    first = True
+    for fn in sorted(os.listdir(raw_dir), key=lambda f: (int(re.sub(r"\D", "", f) or 0), "download" in f)):
+        m = re.match(r"net_iperf3_(upload|download)_(\d+)\.txt$", fn)
+        if not m:
+            continue
+        r = raw_result(os.path.join(raw_dir, fn))
+        data = parse_iperf3_json(r.stdout)
+        label, n = m.group(1), int(m.group(2))
+        tag = "1 stream" if n == 1 else f"{n} streams"
+        if first:
+            first = False
+            if _connect_step(P, host, data, data.get("error") or "", r):
+                si = server_info(data)
+                _step(P, "server_info", "Server identity", "ok" if si.get("system") else "skipped",
+                      f"{si.get('version')} on {si['system']}" if si.get("system") else
+                      "not requested by this run (added in 0.3.1-2), so the server's OS is unknown",
+                      os=server_os(si.get("system")))
+                ph["extra"]["server_os"] = server_os(si.get("system"))
+        end = data.get("end") or {}
+        rx = (end.get("sum_received") or {}).get("bits_per_second")
+        retr = (end.get("sum_sent") or {}).get("retransmits")
+        _step(P, f"iperf3_{label}_{n}", f"iperf3 {label}, {tag}", "ok" if rx else "failed",
+              (f"{rx / 1e6:.0f} Mbit/s" + (f", {retr} retransmits" if retr is not None else "")) if rx
+              else (data.get("error") or r.describe_failure() or "no result"))
+        if label == "upload" and rx:
+            tcp_rtt(P.add, end, tag)
+    ph["extra"]["steps"] = P.extra["steps"]
+    bad = [s_["step"] for s_ in P.extra["steps"] if s_["status"] == "failed"]
+    ph["notes"] = [n for n in ph["notes"] if "ping" not in n and not n.startswith("failed step")]
+    if bad:
+        ph["notes"].append("failed step(s): " + ", ".join(bad) + " - see Network test steps")
+        if ph.get("status") == "ok":
+            ph["status"] = "partial"

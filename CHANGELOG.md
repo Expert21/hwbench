@@ -30,6 +30,260 @@ One command gives a complete, trustworthy health and performance snapshot of a L
 
 Nothing yet.
 
+## [0.8.0-3] - 2026-12-02
+
+From run `2026-12-02_064827`: the latency test ran (20 / 50 ms, removed after each), but nothing on the console
+showed it. The network phase is about 2 minutes of sub-tests behind one status line, "Local network (no server)",
+and its steps were only logged once finished.
+
+### Fixed
+- **The live status line names the sub-test a phase is on** (`Context.doing()`), e.g.
+  `[ 75s] Local network (no server): latency emulation, TCP at 20 ms RTT (15 s)`. The network phase names its
+  gateway ping, loopback TCP / UDP tests, latency emulation and NIC self-test.
+- **System changes get a permanent console line:** "Latency emulation: 20 ms round-trip delay added to lo ..."
+  and "... delay removed from lo"; the NIC self-test says the adapter goes offline.
+- `info()` / `warn()` clear a live status line first, so a message never lands in the middle of one.
+- Tests: 176 (+ the status line's activity).
+
+## [0.8.0-2] - 2026-12-02
+
+From runs `2026-12-02_063938` and `_064314`: you agreed to the latency test, sudo ended up unused, and the
+test was skipped about 3 minutes later with "sudo isn't available" and no reason given.
+
+### Fixed
+- **A test you agreed to that can't run without sudo is now flagged at the start.** Right after the sudo step,
+  the run says which ones will be skipped and why.
+- **The run records why sudo is off** (`meta.sudo_why`: you answered no, the password wasn't accepted or was
+  cancelled, `--no-sudo`, no terminal), and the skipped step quotes it.
+- Tests: 175 (+ the sudo reasons).
+
+## [0.8.0-1] - 2026-12-02
+
+Fixes from the 0.8.0 runs of 2026-12-01 (`_225030`, `_234623`, `_235234`).
+
+### Fixed
+- **`--leftovers` listed the browser showing the report, and the next run would have closed it.** The report is
+  opened from the run, so the browser inherited `HWBENCH_RUN` and looked like a tool of a dead run (seen after the
+  full run `2026-12-01_235234`: xdg-open, Firefox and its content processes). The report is now opened without the
+  tag, and a process whose tagged run finished (complete, interrupted or error) is never a leftover: a run that
+  finishes stops its own tools.
+- **A changed setting of one tool no longer blocks the phase's other tools from "vs last run" and the usual
+  range.** Run `2026-12-01_234623` (EXPO on) showed no memory comparison at all: the sysbench sweep changed in
+  0.4.1, so STREAM was marked "settings changed" too, though its array size hadn't changed. Settings that only one
+  tool uses are listed in `SETTING_TOOL` (`suite/report/json_out.py`): STREAM's array size, the sysbench sweep, and
+  each graphics suite's render size. Re-analysed, that run shows STREAM Triad +20.6% against the last full run at
+  4800 MT/s.
+- Tests: 174 (+ a finished run's processes, + per-tool settings).
+
+## [0.8.0] - 2026-12-01
+
+Review batch 4: the remaining 1.0 checks. A run that's killed, run twice, or left without its terminal now
+cleans up after itself, and the checks that need your terminal are written up in
+`.documentation/batch4-checks.md`.
+
+### Added
+- **One run at a time.** A second hwbench exits straight away and names the PID of the run in progress; two runs
+  would measure each other. The lock is an abstract Unix socket (`suite/lock.py`): nothing on disk, and it's
+  released however the run ends.
+- **Recovery after a kill** (`suite/recovery.py`). SIGKILL, OOM or a power cut leaves things the normal cleanup
+  can't reach. The next run lists them before any prompt and fixes them after the prompts:
+  - run folders still marked `running` become `killed` and are re-analysed;
+  - scratch folders carrying the new `.hwbench-owner` marker are deleted;
+  - tool processes tagged `HWBENCH_RUN` are stopped (root monitors: by their exact `sudo -n` command line);
+  - the latency delay on `lo` is removed if you say yes.
+- **`--leftovers`:** lists those leftovers and exits, writing nothing (exit 1 if any are found).
+- **Closing the terminal (SIGHUP)** stops the run like Ctrl+C: system changes are reverted, temp files removed and
+  reports written. The rest of the console output goes to `console.log` in the run folder.
+- **A disk-space check for the reports.** The run folder's size is estimated (about 60 MB for a full run, mostly
+  the GPU monitor log). Too little space: exit before anything is written. Less than 3x: a warning.
+- **Tests:** 172 in total.
+  - `test_abort.py` runs the real command and checks that a declined required tool, a second run, `--leftovers` and
+    Ctrl+C before the first write leave no results folder, temp file or `__pycache__`.
+  - `test_recovery.py` and `test_compare.py` are new.
+
+### Changed
+- **"vs last run" compares like with like.** Each phase is compared with the newest earlier run in which it ran
+  with the same settings. Before, every phase used the newest run, so one `--repeat 2` run made the next normal
+  run show "settings changed" everywhere. Phases without settings (idle, cool-down) prefer a run of the same
+  components. The report says which run each phase was compared with when they differ, and each comparison
+  records `prev_started`.
+- **The latency test's netem qdisc** gets a fixed handle (`8b7e:`), so a leftover one is provably hwbench's.
+- **Tests that can't run here are named at the consent step.** They're listed under "not asked about" with the
+  reason, e.g. "NIC self-test: no adapter's driver supports the ethtool self-test (enp14s0: r8169, wlp15s0:
+  mt7921e)". Before, the reason was only in the report, so a missing question looked like a bug.
+- **Ctrl+C before the first write** exits 130 with "nothing was written to disk" instead of a traceback (it used to
+  do so only during installs).
+
+### Verified (no terminal needed)
+- Required tool declined: exit 1, nothing written. Last checked on 0.1.
+- Ctrl+C during fio (run `2026-12-01_155116`): interrupted, reports written, no scratch file or fio left.
+- SIGHUP during the CPU phase (`2026-12-01_155036`): interrupted, `console.log` written.
+- SIGKILL during fio (`2026-12-01_155155`): the next run removed 1 GiB of scratch and marked the run `killed`.
+- A second run while one is going is refused.
+
+## [0.7.0] - 2026-12-01
+
+Review batch 3, tests and refactor. The goal: a run analysed live and the same run re-analysed later give
+identical results, every conclusion says how sure it is and why, and regressions are caught by tests instead of
+by the next full run.
+
+### Added
+- **Test suite** (`tests/`, standard-library `unittest`, ~3 s, 148 tests). It covers:
+  - every tool parser on real output, plus empty, truncated and garbage input;
+  - the diagnostic rules on synthetic telemetry (normal, degraded, ambiguous, contradictory, missing sensors;
+    boost decay is never flagged);
+  - sampler integrity on a fake `/proc`;
+  - reports from 0.3.0, 0.3.1, 0.4.0, 0.5.0, 0.6.0 and 0.7.0 runs;
+  - live-vs-reanalysis equivalence;
+  - golden Markdown reports;
+  - process cleanup on timeout and Ctrl+C;
+  - consent flags;
+  - the security checks.
+
+  Fixtures are trimmed copies of real runs with the hostname, IPs, MAC addresses and username scrubbed
+  (`tests/fixtures/make_fixtures.py`); a test checks nothing identifying is left.
+- **CI:** `.github/workflows/tests.yml` runs the tests on Python 3.11 and 3.14 for every push.
+- **Structured findings.** Every finding now has:
+  - a `rule` id;
+  - a `confidence` level: confirmed (two independent signals agree, or a setting was read directly), probable,
+    possible, or inconclusive (the signals contradict each other);
+  - the `observation` (what was measured) apart from the `explanation` (what it likely means);
+  - an `evidence` dict with values, thresholds and times;
+  - the `alternatives` considered.
+
+  The reports show a confidence column, with evidence under each finding (expandable in HTML). New cases:
+  - a CPU clock drop while stress-ng's work rate held is *inconclusive*;
+  - a disk write drop is *confirmed* as the SLC cache only when an SLC test measured it;
+  - a GPU thermal flag with no measurable clock cost is *possible*.
+- **`meta.schema_version`** (report layout) and **`meta.rules_version`** (diagnostic rules, now 1).
+- **Telemetry integrity** (`meta.telemetry`, a line at the top of the report):
+  - every sample records `dt` (time since the previous one), and late samples are counted;
+  - impossible readings (temperature outside −20…150 °C, clocks, watts, %, MB/s) are blanked, counted and
+    reported;
+  - a cumulative counter that goes backwards (disk, swap, CPU time) gives "unknown" for that second, not a
+    negative or huge rate;
+  - RAPL energy wraparound is corrected;
+  - the sampler's own CPU use and the live report writer's time are measured. On this PC the sampler used
+    0.22% of one core and a report write took 1.9 ms on average.
+- **`mixed` sample column:** the row whose interval spans two phases is left out of the analysis, so no phase
+  inherits a second of the one before it.
+- **Phase states `unsupported`** (no hardware or tool for it, e.g. no GPU, iperf3 missing; before this it was
+  "skipped") **and `pending`** (live reports list the phases still to come).
+- **Executable checks:** each tool's real path is recorded (`real_path`). There's a warning when a binary or
+  its folder can be written by someone other than you or root, or when PATH has an empty or relative entry.
+- **Report validation:** `report.json` files read from disk are treated as untrusted. History and comparisons
+  skip malformed or oversized ones (and say so), and `--reanalyse` refuses them with the reasons.
+- **Sensor identities** (`thresholds.sensor_ids`): which physical drive (by model) and GPU (by PCI address)
+  each column reads.
+
+### Changed
+- **One analysis path.** `suite/analysis.py` (`analyse_run`) is used by both the end of a live run and
+  `--reanalyse`, so they can't drift apart. Reanalysing a fresh run gives identical findings, comparisons,
+  history, sensor statistics, cross-checks and coverage (tested).
+- **Reanalysis moved out of `hwbench.py`** into `suite/reanalyse.py`, with a `reparse()` hook in each bench
+  module. Parsers that were inline in the run functions are now pure `parse_*()` functions, shared by the
+  live run and reanalysis: sysbench, 7-Zip, y-cruncher, stress-ng, turbostat, sysbench memory, vkmark,
+  glmark2, GravityMark, ping and iperf3. `hwbench.py` went from 913 to 636 lines.
+- A drive's start temperature is only compared against the same drive model: kernel names swap between boots.
+- An interrupted run's verdict now says "(incomplete run: interrupted)" after reanalysis too, as it already
+  did live.
+- The HTML template is filled in one pass, so report text containing `__RESULTS__` etc. is never treated as a
+  placeholder.
+- The idle and cool-down phases read only their own samples instead of copying the whole sample list.
+
+### Fixed
+- A tool that exited normally but left a background child running: the child now gets stopped with the
+  tool's process group. Before, only a timeout or Ctrl+C stopped the group.
+- Ctrl+C during a tool left its output pipes open.
+- `gpu*_vram_mb` recorded 0 MB when the reading was unavailable; it's now blank.
+- File handles were left open in many places: the sampler, the nvidia-smi parser, `storage_stack`, the
+  monitor logs, and the sysfs / `/proc` reads in hw, specs, plan, mem and netlocal. All are closed now
+  (`util.slurp`).
+
+Found in a review of batches 1-3 (2026-12-01):
+- **Memory channels on Intel boards were undercounted.** Slots named `Controller0-ChannelA-DIMM0` and
+  `Controller1-ChannelA-DIMM0` counted as one channel, which halved the theoretical peak and could mark a
+  correct STREAM result ✖ impossible. The controller number is now part of the channel. (From 0.5.0.)
+- **The same CPU setting was reported twice** (boost off, power-saving EPP, frequency caps): once by the
+  pre-flight check and once by the CPU rules. Runs with a pre-flight check now report them once. (From 0.6.0.)
+- **Cross-check findings repeated their whole verdict as "Measured"** and listed every source with its trust
+  text as evidence. The evidence is now just each tool's number.
+- **`--skip` with a misspelled component** (e.g. `--skip nett`) was silently ignored; it's an error now, like
+  `--only`.
+- **A bug in the final analysis lost the run's reports.** The measurements are now written anyway, with a hint
+  to run `--reanalyse` once the bug is fixed.
+- **A write error on `samples.csv`** (e.g. a full disk) silently stopped the sensor sampler. It now keeps
+  sampling in memory and reports the problem as a finding.
+- **The netem last-chance cleanup** didn't check whether the delay was really removed from `lo`. If it's
+  still there, the run now warns and prints the command to remove it.
+- **STREAM's array size in the settings was the planned one.** When free RAM was short and the arrays
+  shrank, the run was still compared as if they hadn't. The size actually used is recorded now. (From 0.4.1.)
+- **Cross-checks** didn't leave out the phase-boundary (`mixed`) rows, unlike the throttle rules.
+- **Reanalysis moved the memory sweep rows below STREAM**, so the results table order changed.
+- **The drive-consent write estimate** left out the sequential write amount when it's larger than the test
+  file (quick runs loop a 1 GiB file to 8 GiB).
+- **History and cool-down medians** took the upper middle value for an even number of runs.
+
+### Measured, not changed
+- **Incremental sensor statistics and a cached comparison** (review items) aren't needed: a live report write
+  takes ~2 ms. Recorded in every run's `meta.telemetry.report_writes`.
+- **Subprocess audit:** no `shell=True`, `os.system` or `os.popen` anywhere; every command is an argument list.
+  A test keeps it that way.
+
+## [0.6.0] - 2026-11-30
+
+Review batch 2, measurement method. Shaped by the four full runs of 2026-11-29: almost every result repeated
+within 0.5% between runs, FurMark's FPS halved with identical recorded settings, and phases started up to 20 °C
+above idle because of the test before them.
+
+### Added
+- **Pre-flight check** (`suite/preflight.py`). Read-only, 5 s, before the run folder is created. It records
+  background CPU / drive / GPU activity with the busiest processes (grouped by name), power settings (driver,
+  governor, EPP, boost, frequency caps, power profile), CPU vulnerability mitigations (counts, plus only the
+  `mitigations=` boot option, since the rest of the kernel command line holds disk IDs) and memory / swap state.
+  A busy or power-saving PC gets a warning in the terminal and the report (**Before the run**); the run never
+  waits or stops for it.
+- **Cool-down gate** before each sustained test (`settle_<phase>` phases): wait until the CPU (and GPU) are
+  within 3 °C of the idle baseline, at most 180 s (60 s quick). If the cap is reached, an info finding says how
+  warm the test started.
+- **Start temperatures** on every phase (`extra.start_temps`). A phase that started more than 8 °C warmer or colder
+  than last time gets a note in the comparison.
+- **Spread (±) on results** (`suite/stats.py`, `spread` on each result), from data the run already collects:
+  - sysbench CPU per-second rates (`--report-interval=1`, second 1 left out as warm-up);
+  - stress-ng's 10 s chunks;
+  - the drive's per-second rate from kernel diskstats for every fio job (first 2 s left out);
+  - STREAM's repetitions (`stream_lite.c` now prints best, average, slowest and SD).
+
+  A spread above 5% marks a result low confidence ("unstable"), except for sustained tests and drive writes,
+  where a falling rate is what's being measured.
+- **Your usual range.** With 3 or more earlier comparable runs (same mode and recorded settings; up to 5), each
+  result shows its range in the "vs last run" column. A value more than 2% outside it (or 3x its own spread)
+  becomes an info finding.
+- **`--repeat N`** (1-5, default 1): repeat sysbench CPU, 7-Zip, y-cruncher, STREAM, fio reads and clpeak, and
+  report the median and the spread of the repeats. Recorded in the settings only when N > 1, so default runs still
+  compare with older ones.
+- **Extent check** after each sequential write: `filefrag -v` on the test file records extents and flags. Compressed
+  (`encoded`) extents mark the throughput low confidence. `filefrag` (e2fsprogs) is a new optional tool. On the test
+  PC's btrfs `compress=zstd:3` home drive, fio's data was stored uncompressed (806 extents, none encoded).
+- Run plan: a **method** section (order, cool-down, repeat, unstable threshold); fio read ramp-up.
+- A units legend in the reports.
+
+### Changed
+- **Phase order:** short tests first, sustained last. idle → CPU single/multi → memory → storage → GPU
+  graphics/compute → network → cool down → CPU sustained → cool down → GPU sustained → cooldown.
+- **FurMark runs fullscreen.** As a window it got whatever size Hyprland tiled it to (1261x688, then 1261x1390,
+  both asked for 2560x1440), halving the FPS with no recorded change. The size FurMark reports is now a setting
+  (`render_size`), as are the sizes glmark2 and GravityMark report. `--reanalyse` reads them from the raw output
+  of older runs, so the 2026-11-29 FurMark runs at different sizes are no longer compared.
+- **fio reads** use `--ramp_time=2`. Read results show "≠ settings" once against 0.5.0 runs.
+- **Comparisons** check settings both ways: a run with `--repeat` is never compared with one without it.
+- Units: link speeds are `Mbit/s` everywhere (were partly `Mb/s`); fio sizes in the run plan show as GiB.
+
+### Not changed, on purpose
+- **No CPU pinning.** Single-thread sysbench repeated within 0.1% across four runs without it.
+- **No default repeats.** They would add ~11 min to a full run for results that already repeat within 0.5%;
+  `--repeat` is there when you want them.
+
 ## [0.5.0] - 2026-11-30
 
 Review batch 1, safety and correctness: fixes from your review list (`Fixes to include.md`; status of every
@@ -498,12 +752,13 @@ fixes in between. Status:
 | No false throttling verdicts; every warning explains itself | 5 | ✅ full run on 0.3.0-1 |
 | Cross-checks agree, or the disagreement is explained (STREAM vs sysbench is expected) | 4 | ✅ |
 | `--quick` run verified on the current version | 2 | ✅ verified on 0.3.0 |
-| Run with RAM at its rated speed (EXPO on), with the comparison showing the gain | 4 | ⏳ waiting on the BIOS change |
-| Local network phase in a full run, with ethtool installed | 2, 7 | ⏳ full run on 0.4.0: every step ran except netem (sudo bug, fixed in 0.4.0-1); re-check netem |
-| Consent prompt on a terminal: each disruptive test asked separately, declining works, `lo` is clean afterwards (incl. Ctrl+C during the latency test) | 7 | ⏳ not run yet (needs your terminal and sudo) |
+| Run with RAM at its rated speed (EXPO on), with the comparison showing the gain | 4 | ✅ runs `2026-12-01_234623` / `_235234`: 2x16 GiB DDR5 at 6000 MT/s, "below rated speed" gone, theoretical peak 76.8 → 96 GB/s, STREAM Triad 38.6 → 46.6 GB/s (+20.6% "vs last run" since 0.8.0-1) |
+| Local network phase in a full run, with ethtool installed | 2, 7 | ✅ 0.8.0 runs `2026-12-01_224636` and `_225130`: every step `ok`, netem 20 / 50 ms measured at 20.02 / 50.02 ms and removed after each; NIC self-test not supported by these drivers |
+| Consent prompt on a terminal: each disruptive test asked separately, declining works, `lo` is clean afterwards (incl. Ctrl+C during the latency test) | 7 | Partly: declining verified on 0.8.0 (run `2026-12-01_164215`: asked once, latency test `skipped`, NIC self-test listed as not supported, nothing left on `lo`). ⏳ Ctrl+C during the latency test (`2026-12-02_063938` / `_064314` ran without sudo, so netem never started). On this PC only the latency test can be offered: the r8169 / mt7921e drivers have no `ethtool -t`. |
 | Network phase (`--iperf`) tested against a real server | 2 | ✅ verified on 0.3.1 (gigabit, wired) |
-| Required-tool decline path (exit 1, nothing written) re-tested on the current version | 6 | ⏳ last verified on 0.1 |
-| No temporary files left in /tmp or on any tested drive after a run, including after Ctrl+C | 6 | ✅ normal exit / ⏳ Ctrl+C on 0.3 |
+| Required-tool decline path (exit 1, nothing written) re-tested on the current version | 6 | ✅ 0.8.0, also enforced by `tests/test_abort.py` |
+| FurMark fullscreen renders at the monitor's size (2560x1440) and exits by itself | 1, 4 | ✅ 2026-12-01 run: render size 2560x1440, 166 FPS avg, exited after 300 s |
+| No temporary files left in /tmp or on any tested drive after a run, including after Ctrl+C | 6 | ✅ normal exit, Ctrl+C, SIGHUP (0.8.0); real terminal close on 0.8.0-1 (`2026-12-02_064511`); after SIGKILL the next run cleans up |
 
 Not required for 1.0, but known to be untested: NVIDIA and Intel GPU paths (nvidia-smi, intel_gpu_top), and
 distros other than Arch.

@@ -1,0 +1,137 @@
+$ /usr/bin/ethtool -S enp14s0
+# exit=0 timed_out=False
+NIC statistics:
+     tx_packets: 7094132
+     rx_packets: 8516381
+     tx_errors: 0
+     rx_errors: 0
+     rx_missed: 0
+     align_errors: 0
+     tx_single_collisions: 0
+     tx_multi_collisions: 0
+     unicast: 8392232
+     broadcast: 50441
+     multicast: 73708
+     tx_aborted: 0
+     tx_underrun: 0
+
+
+$ /usr/bin/ethtool -S wlp15s0
+# exit=0 timed_out=False
+NIC statistics:
+     rx_packets: 151264
+     rx_bytes: 32067572
+     rx_duplicates: 2
+     rx_fragments: 142277
+     rx_dropped: 3
+     tx_packets: 31781
+     tx_bytes: 3042848
+     tx_filtered: 0
+     tx_retry_failed: 7
+     tx_retries: 84685
+     tx_handlers_drop: 0
+     sta_state: 4
+     txrate: 576400000
+     rxrate: 648500000
+     signal: 196
+     channel: 5220
+     noise: 18446744073709551615
+     ch_time: 0
+     ch_time_busy: 0
+     ch_time_ext_busy: 18446744073709551615
+     ch_time_rx: 0
+     ch_time_tx: 0
+     tx_ampdu_cnt: 168415
+     tx_mpdu_attempts: 211052
+     tx_mpdu_success: 50112
+     tx_pkt_ebf_cnt: 0
+     tx_pkt_ibf_cnt: 0
+     tx_ampdu_len:0-1: 61217
+     tx_ampdu_len:2-10: 15888
+     tx_ampdu_len:11-19: 0
+     tx_ampdu_len:20-28: 0
+     tx_ampdu_len:29-37: 0
+     tx_ampdu_len:38-46: 0
+     tx_ampdu_len:47-55: 0
+     tx_ampdu_len:56-79: 0
+     tx_ampdu_len:80-103: 0
+     tx_ampdu_len:104-127: 0
+     tx_ampdu_len:128-151: 0
+     tx_ampdu_len:152-175: 0
+     tx_ampdu_len:176-199: 0
+     tx_ampdu_len:200-223: 0
+     tx_ampdu_len:224-247: 0
+     ba_miss_count: 6
+     tx_beamformer_ppdu_iBF: 0
+     tx_beamformer_ppdu_eBF: 0
+     tx_beamformer_rx_feedback_all: 0
+     tx_beamformer_rx_feedback_he: 0
+     tx_beamformer_rx_feedback_vht: 0
+     tx_beamformer_rx_feedback_ht: 0
+     tx_msdu_pack_1: 50007
+     tx_msdu_pack_2: 2794
+     tx_msdu_pack_3: 509
+     tx_msdu_pack_4: 721
+     tx_msdu_pack_5: 0
+     tx_msdu_pack_6: 0
+     tx_msdu_pack_7: 0
+     tx_msdu_pack_8: 0
+     rx_mpdu_cnt: 55
+     rx_ampdu_cnt: 2
+     rx_ampdu_bytes_cnt: 980
+     rx_ba_cnt: 39438
+     v_tx_mode_cck: 0
+     v_tx_mode_ofdm: 8
+     v_tx_mode_ht: 0
+     v_tx_mode_ht_gf: 0
+     v_tx_mode_vht: 0
+     v_tx_mode_he_su: 9963
+     v_tx_mode_he_ext_su: 0
+     v_tx_mode_he_tb: 0
+     v_tx_mode_he_mu: 0
+     v_tx_mode_eht_su: 0
+     v_tx_mode_eht_trig: 0
+     v_tx_mode_eht_mu: 0
+     v_tx_bw_20: 30
+     v_tx_bw_40: 0
+     v_tx_bw_80: 206
+     v_tx_bw_160: 9735
+     v_tx_bw_320: 0
+     v_tx_mcs_0: 93
+     v_tx_mcs_1: 192
+     v_tx_mcs_2: 3008
+     v_tx_mcs_3: 6526
+     v_tx_mcs_4: 117
+     v_tx_mcs_5: 25
+     v_tx_mcs_6: 1
+     v_tx_mcs_7: 1
+     v_tx_mcs_8: 0
+     v_tx_mcs_9: 0
+     v_tx_mcs_10: 0
+     v_tx_mcs_11: 8
+     v_tx_mcs_12: 0
+     v_tx_mcs_13: 0
+     v_tx_nss_1: 2806
+     v_tx_nss_2: 7165
+     v_tx_nss_3: 0
+     v_tx_nss_4: 0
+     rx_pp_alloc_fast: 560481
+     rx_pp_alloc_slow: 55
+     rx_pp_alloc_slow_ho: 0
+     rx_pp_alloc_empty: 55
+     rx_pp_alloc_refill: 27531
+     rx_pp_alloc_waive: 0
+     rx_pp_recycle_cached: 30371
+     rx_pp_recycle_cache_full: 0
+     rx_pp_recycle_ring: 554288
+     rx_pp_recycle_ring_full: 2379
+     rx_pp_recycle_released_ref: 0
+
+
+$ /usr/bin/ethtool -S lo
+# exit=94 timed_out=False
+
+# --- stderr ---
+no stats available
+
+

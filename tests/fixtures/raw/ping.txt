@@ -1,0 +1,9 @@
+$ /usr/bin/ping -c 30 -i 0.2 -q 192.0.2.1
+# exit=1 timed_out=False
+PING 192.0.2.1 (192.0.2.1) 56(84) bytes of data.
+
+--- 192.0.2.1 ping statistics ---
+30 packets transmitted, 0 received, 100% packet loss, time 6024ms
+
+
+

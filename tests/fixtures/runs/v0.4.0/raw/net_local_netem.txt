@@ -1,0 +1,7 @@
+$ sudo -n tc qdisc add dev lo root netem delay 10ms limit 100000
+# exit=1 timed_out=False
+
+# --- stderr ---
+sudo: a password is required
+
+

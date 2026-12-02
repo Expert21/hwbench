@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import time
 from statistics import median
 
 from .. import cleanup
 from .. import hw as HW
+from .. import stats
 from .. import tools as T
+from .common import mark_repeat, repeats
 
 
 def parse_size(s: str) -> int:
@@ -28,6 +31,78 @@ JOBS = [
     ("randread", "randread", "4k", 32, "random read (4K, QD32)"),
     ("randwrite", "randwrite", "4k", 32, "random write (4K, QD32)"),
 ]
+
+
+READ_RAMP_S = 2          # fio --ramp_time for the time-based read jobs
+SPREAD_SKIP_S = 2        # per-second disk rates: leading samples left out of the spread (ramp-up)
+
+
+def parse_fio(stdout: str, rw: str) -> dict | None:
+    """fio --output-format=json -> {mbs, iops, lat_us, p99_us, run_s} for the job's read or write side."""
+    try:
+        job = json.loads(stdout[stdout.find("{"):])["jobs"][0]
+    except (ValueError, KeyError, IndexError):
+        return None
+    side = job["write" if "write" in rw else "read"]
+    lat = side.get("clat_ns", {}).get("mean") or side.get("lat_ns", {}).get("mean")
+    p99 = side.get("clat_ns", {}).get("percentile", {}).get("99.000000")
+    return {"mbs": side.get("bw_bytes", side.get("bw", 0) * 1024) / 1e6, "iops": side.get("iops", 0),
+            "lat_us": lat / 1000 if lat else None, "p99_us": p99 / 1000 if p99 else None,
+            "run_s": (job.get("job_runtime") or 0) / 1000}
+
+
+def _disk_spread(ctx, ph, disk: str, writes: bool) -> None:
+    """Spread of the drive's per-second throughput (from /proc/diskstats via the sampler) during the job.
+    Writes are not flagged as unstable: a falling write rate is the drive's cache running out, which
+    the throttle analysis reports on its own."""
+    col = f"disk_{disk}_{'wmbs' if writes else 'rmbs'}"
+    v = [r[col] for r in ctx.sampler.snapshot()
+         if r.get("phase") == ph.name and isinstance(r.get(col), (int, float))][SPREAD_SKIP_S:]
+    v = [x for x in v if x > 0.5] if writes else v   # the idle tail after end_fsync isn't the drive's speed
+    if len(v) < 5:
+        return
+    ph.set_spread("throughput", "fio", stats.spread(v), flag_unstable=not writes,
+                  source="drive's per-second rate (kernel diskstats)")
+
+
+FILEFRAG_FLAGS = ("encoded", "inline", "unwritten", "shared", "delalloc")
+
+
+def parse_filefrag(text: str) -> dict | None:
+    """filefrag -v -> {extents, flags: {flag: extents}}; None if it couldn't map the file."""
+    m = re.search(r":\s*(\d+) extents? found", text or "")
+    if not m:
+        return None
+    flags: dict = {}
+    for line in text.splitlines():
+        if re.match(r"\s*\d+:\s+\d+\.\.", line):
+            for f in line.rsplit(":", 1)[-1].replace(",", " ").split():
+                if f in FILEFRAG_FLAGS:
+                    flags[f] = flags.get(f, 0) + 1
+    return {"extents": int(m.group(1)), "flags": flags}
+
+
+def _extent_check(ctx, ph, testfile: str) -> None:
+    """How the test file actually landed on disk. On btrfs with compression, compressed ("encoded")
+    extents would mean fio measured the compressor, not the drive."""
+    ff = T.avail(ctx.tools, "filefrag")
+    if not ff:
+        return
+    r = ctx.exec([ff, "-v", testfile], timeout=120, raw_name=f"{ph.name}_filefrag")
+    e = parse_filefrag(r.stdout)
+    if e is None:
+        ph.note("extent check: filefrag could not map the test file" + (f" ({r.describe_failure()})" if not r.ok else ""))
+        return
+    ph.extra["extents"] = e
+    enc = e["flags"].get("encoded", 0)
+    if enc:
+        ph.note(f"extent check: {enc} of {e['extents']} extents of the test file are compressed (btrfs), so "
+                "this measured compression as well as the drive")
+        for r_ in ph.results:
+            if r_["tool"] == "fio" and r_["metric"] == "throughput":
+                r_["confidence"] = "low"
+                r_["why"] = (r_.get("why", "") + "; " if r_.get("why") else "") + \
+                    "data was stored compressed, so this measures compression, not the drive"
 
 
 def _label(target: dict) -> str:
@@ -82,49 +157,54 @@ def _run_one(ctx, target: dict, label: str, plan: dict) -> None:
             # model is part of the settings because kernel names (nvme0n1 ...) can swap between boots
             ph.extra["settings"] = {"file_size": size, "fs": stack.get("fs"), "encrypted": stack.get("encrypted"),
                                     "model": model, **({"io_mode": "size", "io_bytes": seq_io if rw == "write" else io_size}
-                                                       if writes else {"io_mode": "time", "secs": secs})}
-            r = None
-            for attempt in (engine, "psync"):
-                cmd = [fio, f"--name={name}", f"--filename={testfile}", f"--rw={rw}", f"--bs={bs}",
-                       f"--iodepth={qd if attempt != 'psync' else 1}", f"--ioengine={attempt}",
-                       "--direct=1", f"--size={size}", f"--runtime={secs}",
-                       "--group_reporting", "--output-format=json"]
-                if writes:
-                    cmd.append(f"--io_size={seq_io if rw == 'write' else io_size}")
-                if writes:
-                    cmd.append("--end_fsync=1")   # size-bound; --runtime is only a safety cap
-                else:
-                    cmd.append("--time_based")
-                r = ctx.exec(cmd, timeout=secs + 300, raw_name=f"{name}_fio")
-                if r.ok:
-                    engine = attempt
-                    break
-            try:
-                start = r.stdout.find("{")
-                job = json.loads(r.stdout[start:])["jobs"][0]
-            except (ValueError, KeyError, IndexError):
-                ph.fail("fio", r.describe_failure() if not r.ok else "could not parse JSON output")
+                                                       if writes else {"io_mode": "time", "secs": secs, "ramp_s": READ_RAMP_S})}
+            n = 1 if writes else repeats(ctx)   # writes are never repeated (wear)
+            runs = []
+            for _ in range(n):
+                r = None
+                for attempt in (engine, "psync"):
+                    cmd = [fio, f"--name={name}", f"--filename={testfile}", f"--rw={rw}", f"--bs={bs}",
+                           f"--iodepth={qd if attempt != 'psync' else 1}", f"--ioengine={attempt}",
+                           "--direct=1", f"--size={size}", f"--runtime={secs}",
+                           "--group_reporting", "--output-format=json"]
+                    if writes:
+                        cmd += [f"--io_size={seq_io if rw == 'write' else io_size}",
+                                "--end_fsync=1"]   # size-bound; --runtime is only a safety cap
+                    else:
+                        # the first seconds (queue fill, drive power state) are not measured
+                        cmd += ["--time_based", f"--ramp_time={READ_RAMP_S}"]
+                    r = ctx.exec(cmd, timeout=secs + 300, raw_name=f"{name}_fio")
+                    if r.ok:
+                        engine = attempt
+                        break
+                parsed = parse_fio(r.stdout, rw)
+                if parsed is None:
+                    ph.fail("fio", r.describe_failure() if not r.ok else "could not parse JSON output")
+                    continue
+                runs.append(parsed)
+            if not runs:
                 continue
-            side = job["write" if "write" in rw else "read"]
-            mbs = side.get("bw_bytes", side.get("bw", 0) * 1024) / 1e6
-            if rw in ("write", "read"):
-                ph.add("throughput", mbs, "MB/s", "fio")
-            else:
-                ph.add("IOPS", side.get("iops", 0), "IOPS", "fio")
-                ph.add("throughput", mbs, "MB/s", "fio")
-            lat = side.get("clat_ns", {}).get("mean") or side.get("lat_ns", {}).get("mean")
-            if lat:
-                ph.add("mean latency", lat / 1000, "µs", "fio", better="lower")
-            pct = side.get("clat_ns", {}).get("percentile", {})
-            p99 = pct.get("99.000000")
-            if p99:
-                ph.add("p99 latency", p99 / 1000, "µs", "fio", better="lower")
-            run_s = (job.get("job_runtime") or 0) / 1000
+            mark_repeat(ph, n)
+
+            def med(k):
+                v = [x[k] for x in runs if x.get(k) is not None]
+                return median(v) if v else None
+            rep = stats.spread([x["mbs"] for x in runs]) if n > 1 else None
+            if rw in ("randread", "randwrite"):
+                ph.add("IOPS", med("iops"), "IOPS", "fio")
+            ph.add("throughput", med("mbs"), "MB/s", "fio", spread=rep)
+            ph.add("mean latency", med("lat_us"), "µs", "fio", better="lower")
+            ph.add("p99 latency", med("p99_us"), "µs", "fio", better="lower")
+            if n == 1:   # spread from the drive's own per-second rate, read after the phase ends
+                ph.post.append(lambda ph=ph, d=label, w=writes: _disk_spread(ctx, ph, d, w))
+            run_s = runs[0]["run_s"]
             if writes and 0 < run_s < 3:
                 ph.note(f"short measurement ({run_s:.1f} s): the write finished quickly, so this number is "
                         "noisier than a longer test; compare it with care")
             if engine == "psync":
                 ph.note("libaio unavailable; ran with psync (QD1) - numbers are not comparable")
+            if rw == "write":
+                _extent_check(ctx, ph, testfile)
     # remove the multi-GB test file right away rather than waiting for exit
     try:
         os.remove(testfile)
@@ -248,3 +328,17 @@ def _slc_test(ctx, target: dict, label: str, scratch: str, fio: str, stack: dict
             ph.add("write speed (no drop seen)", median(rates[3:]) if len(rates) > 3 else median(rates), "MB/s", "fio")
             ph.note(f"no drop within {total / 1e9:.0f} GB (limit {cap / 1e9:.0f} GB): the cache is larger, "
                     "or this drive keeps its full speed")
+
+
+# ------------------------------------------------------------------ reanalysis of stored runs
+
+def reparse(ph: dict, raw_dir: str, specs: dict, add) -> None:
+    """Fill in what older runs didn't record: the job name and the storage stack under the test path."""
+    if ph.get("component") != "disk":
+        return
+    ex = ph.setdefault("extra", {})
+    if "job" not in ex:
+        ex["job"] = ph["name"].rsplit("_", 1)[-1]
+    tgt = ex.get("target")
+    if tgt and tgt.get("path") and "stack" not in tgt and os.path.isdir(tgt["path"]):
+        tgt["stack"] = HW.storage_stack(tgt["path"])

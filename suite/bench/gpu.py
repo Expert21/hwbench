@@ -7,10 +7,11 @@ import json
 import os
 import re
 import time
+from statistics import median
 
 from .. import tools as T
 from ..util import run
-from .common import num, strip_ansi
+from .common import mark_repeat, num, repeats, strip_ansi
 
 
 def gpu_env(ctx) -> dict:
@@ -117,7 +118,9 @@ def monitor_findings(raw_dir: str, label: str, pci: str | None = None) -> dict:
                 0x8: "HW slowdown", 0x20: "SW thermal slowdown", 0x40: "HW thermal slowdown",
                 0x80: "HW power brake", 0x100: "display clock"}
         seen = set()
-        for line in open(p, errors="replace"):
+        with open(p, errors="replace") as fh:
+            lines = fh.read().splitlines()
+        for line in lines:
             m = re.search(r"0x([0-9a-fA-F]+)\s*$", line.strip())
             if m:
                 v = int(m.group(1), 16)
@@ -140,6 +143,22 @@ def monitor_findings(raw_dir: str, label: str, pci: str | None = None) -> dict:
     return out
 
 
+# ------------------------------------------------------------------ parsers (pure: text in, values out)
+
+def parse_vkmark(text: str) -> float | None:
+    return num(r"vkmark Score:\s*([\d.]+)", text or "")
+
+
+def parse_glmark2(text: str) -> dict:
+    return {"score": num(r"glmark2 Score:\s*([\d.]+)", text or ""), "size": render_size(text, GLMARK2_SIZE)}
+
+
+def parse_gravitymark(text: str) -> dict:
+    out = strip_ansi(text or "")
+    return {"score": num(r"\bScore:\s*([\d.]+)", out), "fps": num(r"\bFPS:\s*([\d.]+)", out),
+            "size": render_size(out, GRAVITYMARK_SIZE)}
+
+
 # ------------------------------------------------------------------ benchmarks
 
 def _vkmark(ctx, ph, timeout: float, raw: str, quiet_fail: bool = False) -> float | None:
@@ -148,10 +167,10 @@ def _vkmark(ctx, ph, timeout: float, raw: str, quiet_fail: bool = False) -> floa
     size = ctx.plan.get("gpu", {}).get("vkmark_size")
     sz = ["-s", f"{size[0]}x{size[1]}"] if size else []
     r = ctx.exec([vk, *sz], timeout=timeout, env=env, raw_name=raw)
-    score = num(r"vkmark Score:\s*([\d.]+)", r.output)
+    score = parse_vkmark(r.output)
     if score is None and not r.timed_out:
         r = ctx.exec([vk, "--winsys", "headless", *sz], timeout=timeout, env=env, raw_name=raw)
-        score = num(r"vkmark Score:\s*([\d.]+)", r.output)
+        score = parse_vkmark(r.output)
         if score is not None:
             ph.note("vkmark ran with the headless window system")
     if score is None and not quiet_fail:
@@ -191,13 +210,14 @@ def _gravitymark(ctx, ph) -> None:
                "-width", str(w), "-height", str(h), "-temporal", "1", "-fps", "0", "-info", "0",
                "-sensors", "0"]
         r = ctx.exec(cmd, timeout=600, cwd=bindir, env=env, raw_name=f"gpu_graphics_gravitymark_{m['name']}")
-        out = strip_ansi(r.output)
-        s_ = num(r"\bScore:\s*([\d.]+)", out)
-        fps = num(r"\bFPS:\s*([\d.]+)", out)
+        g_ = parse_gravitymark(r.output)
+        s_, fps, size_ = g_["score"], g_["fps"], g_["size"]
         if s_ is None:
             ph.fail("gravitymark", f"{m['name']}: " + (r.describe_failure() if not r.ok else "could not parse score"))
             continue
         ph.add(f"score ({m['name']})", s_, "points", "gravitymark")
+        if size_:
+            ph.extra.setdefault("settings", {})["gravitymark_render_size"] = size_
         if fps is not None:
             ph.add(f"avg FPS ({m['name']})", fps, "FPS", "gravitymark")
         if r.timed_out:
@@ -225,11 +245,13 @@ def run_graphics(ctx) -> None:
             size = ctx.plan.get("gpu", {}).get("vkmark_size")
             sz = ["-s", f"{size[0]}x{size[1]}"] if size else []
             r = ctx.exec([gl, "--off-screen", *sz], timeout=900, env=gpu_env(ctx), raw_name="gpu_graphics_glmark2")
-            s_ = num(r"glmark2 Score:\s*([\d.]+)", r.output)
-            if s_ is None:
+            gl_ = parse_glmark2(r.output)
+            if gl_["score"] is None:
                 ph.fail("glmark2", r.describe_failure() if not r.ok else "could not parse score")
             else:
-                ph.add("score", s_, "points", "glmark2")
+                ph.add("score", gl_["score"], "points", "glmark2")
+                if gl_["size"]:
+                    ph.extra["settings"]["glmark2_render_size"] = gl_["size"]
 
         _gravitymark(ctx, ph)
 
@@ -331,7 +353,7 @@ def _clpeak_devices(clp: str, env: dict | None, g) -> dict:
 def run_compute(ctx) -> None:
     clp, cli = T.avail(ctx.tools, "clpeak"), T.avail(ctx.tools, "clinfo")
     if not clp:
-        ctx.skipped_phase("gpu_compute", "gpu", "GPU compute", "clpeak not installed")
+        ctx.skipped_phase("gpu_compute", "gpu", "GPU compute", "clpeak not installed", kind="unsupported")
         return
     g = ctx.hw.primary_gpu
     env = {}
@@ -348,7 +370,8 @@ def run_compute(ctx) -> None:
         hint = ("install opencl-mesa (Mesa rusticl) or rocm-opencl-runtime" if not env
                 else "rusticl is installed but exposed no device")
         ctx.skip_tool("clpeak", "no OpenCL device")
-        ctx.skipped_phase("gpu_compute", "gpu", "GPU compute", f"no OpenCL runtime found ({hint})")
+        ctx.skipped_phase("gpu_compute", "gpu", "GPU compute", f"no OpenCL runtime found ({hint})",
+                          kind="unsupported")
         return
     if env and has_cl:
         ctx.record_tool("opencl-mesa", True)
@@ -357,7 +380,8 @@ def run_compute(ctx) -> None:
         devs = _clpeak_devices(clp, env, g)
         if not devs:
             ctx.skip_tool("clpeak", "clpeak lists no device for the benchmarked GPU")
-            ctx.skipped_phase("gpu_compute", "gpu", "GPU compute", "clpeak lists no device for this GPU")
+            ctx.skipped_phase("gpu_compute", "gpu", "GPU compute", "clpeak lists no device for this GPU",
+                              kind="unsupported")
             return
         # only the benchmarked GPU (not the iGPU or the CPU backend), only the planned tests
         args = ["--devices", ",".join(f"{b}:{i}" for b, i in devs.items())]
@@ -372,11 +396,16 @@ def run_compute(ctx) -> None:
         start_monitors(ctx, "gpu_compute")
         _vendor_post(ctx, ph, "gpu_compute")
         ph.extra["settings"] = {"clpeak": "3" if v3 else "1", "tests": ",".join(tests)}
-        r = ctx.exec([clp, *args], timeout=1200, env=env, raw_name="gpu_compute_clpeak")
+        n = repeats(ctx)
+        outs = []
+        for _ in range(n):
+            r = ctx.exec([clp, *args], timeout=1200, env=env, raw_name="gpu_compute_clpeak")
+            outs.append(r.stdout)
+        mark_repeat(ph, n)
         if v3:
-            _clpeak3_results(ph, clpeak3_parse(r.stdout), r)
+            _clpeak3_results(ph, median_merge([clpeak3_parse(o) for o in outs]), r)
             return
-        res = {d: v for d, v in _clpeak_parse(r.stdout).items() if v}
+        res = {d: v for d, v in median_merge([_clpeak_parse(o) for o in outs]).items() if v}
         if g and len(res) > 1:   # prefer the benchmarked GPU's OpenCL device over the iGPU
             key = (g.name or "").lower().replace("amd radeon ", "")
             match = {d: v for d, v in res.items() if key and key in d.lower()}
@@ -392,6 +421,31 @@ def run_compute(ctx) -> None:
         ph.add("fp16 compute", v.get("fp16"), "GFLOPS", "clpeak")
         ph.add("fp64 compute", v.get("fp64"), "GFLOPS", "clpeak")
         ph.add("global memory bandwidth", v.get("bw"), "GB/s", "clpeak")
+
+
+def median_merge(results: list[dict]) -> dict:
+    """{device: {metric: value}} from several runs -> the median of each value (--repeat)."""
+    if len(results) == 1:
+        return results[0]
+    out: dict = {}
+    for res in results:
+        for dev, vals in res.items():
+            for k, v in (vals or {}).items():
+                if isinstance(v, (int, float)):
+                    out.setdefault(dev, {}).setdefault(k, []).append(v)
+    return {d: {k: median(v) for k, v in m.items()} for d, m in out.items()}
+
+
+def render_size(text: str, pattern: str) -> str | None:
+    """The size a tool says it actually rendered at, e.g. '2560x1440' (a tiled window may differ
+    from the size asked for, and FPS scales with pixel count)."""
+    m = re.search(pattern, strip_ansi(text or ""))
+    return f"{m.group(1)}x{m.group(2)}" if m else None
+
+
+FURMARK_SIZE = r"resolution\s*:\s*(\d+)\s*x\s*(\d+)"
+GLMARK2_SIZE = r"Surface Size:\s*(\d+)x(\d+)"
+GRAVITYMARK_SIZE = r"Resolution:\s*(\d+)x(\d+)"
 
 
 def _clpeak3_results(ph, res: dict, r) -> None:
@@ -418,13 +472,19 @@ def run_sustained(ctx) -> None:
         _vendor_post(ctx, ph, "gpu_sustained")
         fm = T.avail(ctx.tools, "furmark")
         if fm:
+            # fullscreen: a window gets whatever size the window manager tiles it to (1261x688 in one
+            # run, 1261x1390 in the next), and FurMark's FPS scales with the pixel count
             w, h = plan.get("resolution") or (1920, 1080)
-            cmd = [fm, "--demo", "furmark-vk", "--max-time", str(int(total)), "--width", str(w),
-                   "--height", str(h), "--no-score-box", "--no-osi", "--title-bar", "0"]
+            cmd = [fm, "--demo", "furmark-vk", "--max-time", str(int(total)), "--fullscreen",
+                   "--width", str(w), "--height", str(h), "--no-score-box", "--no-osi", "--title-bar", "0"]
             # not used: --disable-traces and --furmark-vram-test-gb segfault FurMark 2.11 on Linux
             t0 = time.monotonic()
             r = ctx.exec(cmd, timeout=total + 90, env=gpu_env(ctx), raw_name="gpu_sustained_furmark")
             ran = time.monotonic() - t0
+            size_ = render_size(r.output, FURMARK_SIZE)
+            if size_:
+                ph.extra["settings"]["render_size"] = size_
+            ph.extra["settings"]["window"] = "fullscreen"
             if ran >= total * 0.7:
                 ph.extra["load_tool"] = "furmark"
                 ph.extra["no_results_expected"] = True
@@ -489,3 +549,72 @@ def _furmark_results(ctx, ph, text: str) -> None:
     ph.add("max FPS", f.get("fps_max"), "FPS", "furmark")
     ph.add("max GPU temperature (FurMark's sensor)", f.get("max_temp"), "°C", "furmark", better="info")
     ph.add("max core clock (FurMark's sensor)", f.get("max_clock"), "MHz", "furmark", better="info")
+
+
+# ------------------------------------------------------------------ reanalysis of stored runs
+
+def _read(path: str) -> str:
+    with open(path, errors="replace") as f:
+        return f.read()
+
+
+def _primary(specs: dict, key: str):
+    return next((g.get(key) for g in (specs.get("gpu") or {}).get("gpus", []) if g.get("primary")), None)
+
+
+def reparse(ph: dict, raw_dir: str, specs: dict, add) -> None:
+    """Re-read a stored gpu phase's raw output with the current parsers (runs made by older versions)."""
+    gname, gpci = _primary(specs, "name"), _primary(specs, "pci")
+
+    def raw(n: str) -> str:
+        return os.path.join(raw_dir, f"{n}.txt")
+    if ph["name"] == "gpu_sustained" and os.path.exists(raw("gpu_sustained_furmark")):
+        f = parse_furmark(_read(raw("gpu_sustained_furmark")), gname)
+        add(ph, "avg FPS", f.get("fps_avg"), "FPS", "furmark")
+        add(ph, "min FPS", f.get("fps_min"), "FPS", "furmark")
+        add(ph, "max FPS", f.get("fps_max"), "FPS", "furmark")
+        add(ph, "max GPU temperature (FurMark's sensor)", f.get("max_temp"), "°C", "furmark", "info")
+        add(ph, "max core clock (FurMark's sensor)", f.get("max_clock"), "MHz", "furmark", "info")
+    if ph["name"] in ("gpu_graphics", "gpu_sustained", "gpu_compute"):
+        ph.setdefault("extra", {})["vendor_monitor"] = monitor_findings(raw_dir, ph["name"], gpci)
+    if ph["name"] == "gpu_compute" and os.path.exists(raw("gpu_compute_clpeak")) and not ph["results"]:
+        # clpeak 3.x output (older versions of this script couldn't parse it); keep only the
+        # benchmarked GPU - an unrestricted fallback run also covered the iGPU and the CPU
+        res = clpeak3_parse(_read(raw("gpu_compute_clpeak")))
+        key = (gname or "").lower().replace("amd radeon ", "").replace("nvidia geforce ", "")
+        res = {d: v for d, v in res.items() if key and key in d.lower()}
+        if res:
+            for dev, v in res.items():
+                api = dev.split(":", 1)[0]
+                for k, label, unit in CLPEAK3_METRICS:
+                    add(ph, f"{label} ({api})", v.get(k), unit, "clpeak")
+            ph.setdefault("extra", {})["all_devices"] = res
+            ph["failed_tools"] = [t for t in ph.get("failed_tools", []) if t.get("tool") != "clpeak"]
+            ph["notes"] = [n for n in ph["notes"] if not n.startswith("clpeak failed")] + [
+                "re-parsed clpeak 3.x output; this run's clpeak also benchmarked the iGPU and CPU "
+                "(fixed: now only the graphics card runs)"]
+            ph["status"] = "ok"
+
+
+def reparse_render_sizes(ph: dict, raw_dir: str) -> None:
+    """The size each GPU tool says it rendered at, read from its raw output (real data, so it may be
+    added to the settings of runs made before 0.6.0: they then compare correctly with newer runs).
+    Runs after the settings fallback, so it only fills in settings that exist."""
+    import glob
+    ex = ph.setdefault("extra", {})
+    found = {}
+    p = os.path.join(raw_dir, "gpu_sustained_furmark.txt")
+    if ph["name"] == "gpu_sustained" and os.path.exists(p):
+        found["render_size"] = render_size(_read(p), FURMARK_SIZE)
+    if ph["name"] == "gpu_graphics":
+        p = os.path.join(raw_dir, "gpu_graphics_glmark2.txt")
+        if os.path.exists(p):
+            found["glmark2_render_size"] = parse_glmark2(_read(p))["size"]
+        for p in sorted(glob.glob(os.path.join(raw_dir, "gpu_graphics_gravitymark_*.txt"))):
+            size = parse_gravitymark(_read(p))["size"]
+            if size:
+                found["gravitymark_render_size"] = size
+    found = {k: v for k, v in found.items() if v}
+    if found and ex.get("settings") is not None:
+        for k, v in found.items():
+            ex["settings"].setdefault(k, v)

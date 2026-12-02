@@ -25,9 +25,9 @@ import socket
 import threading
 import time
 
-from .. import cleanup
+from .. import cleanup, recovery
 from .. import tools as T
-from ..util import run
+from ..util import info, read, run, slurp, warn
 from .common import num
 from .net import _step   # shared step log format
 
@@ -60,7 +60,7 @@ def _sysctls() -> dict:
     out = {}
     for k in SYSCTLS:
         try:
-            out[k] = " ".join(open("/proc/sys/" + k.replace(".", "/")).read().split())
+            out[k] = " ".join(slurp("/proc/sys/" + k.replace(".", "/")).split())
         except OSError:
             pass
     return out
@@ -123,7 +123,7 @@ def _ethtool_S(ctx, eth: str | None, ifaces: list[str], tag: str) -> dict:
 
 def snapshot(ctx, ifaces: list[str], tag: str) -> dict:
     eth = T.avail(ctx.tools, "ethtool")
-    return {"t": time.time(), "ip": _ip_stats(ctx, ifaces, tag), "tc": _tc_stats(ctx, ifaces, tag),
+    return {"t": time.monotonic(), "ip": _ip_stats(ctx, ifaces, tag), "tc": _tc_stats(ctx, ifaces, tag),
             "nstat": _nstat(ctx, tag), "ethtool": _ethtool_S(ctx, eth, ifaces, tag)}
 
 
@@ -196,8 +196,11 @@ def _kv(text: str) -> dict:
     return out
 
 
-def nic_supports_test(eth: str, iface: str) -> bool:
-    return "supports-test: yes" in run([eth, "-i", iface], timeout=10).stdout
+def nic_test_support(eth: str, iface: str) -> tuple[bool, str | None]:
+    """(does the driver implement `ethtool -t`, driver name) from `ethtool -i`."""
+    out = run([eth, "-i", iface], timeout=10).stdout
+    drv = re.search(r"^driver:\s*(\S+)", out, re.M)
+    return "supports-test: yes" in out, drv.group(1) if drv else None
 
 
 def nic_inventory(ctx, ph, nic: dict) -> dict:
@@ -205,7 +208,7 @@ def nic_inventory(ctx, ph, nic: dict) -> dict:
     name = nic["name"]
     info: dict = {**nic}
     try:
-        info["mtu"] = int(open(f"/sys/class/net/{name}/mtu").read())
+        info["mtu"] = int(slurp(f"/sys/class/net/{name}/mtu"))
     except (OSError, ValueError):
         pass
     r = run(["lspci", "-s", nic.get("pci", "")], timeout=5) if nic.get("pci") else None
@@ -235,7 +238,7 @@ def nic_inventory(ctx, ph, nic: dict) -> dict:
             info["eee"] = m.group(1).strip() if m else None
     else:
         try:
-            info["speed_mbps"] = int(open(f"/sys/class/net/{name}/speed").read()) or None
+            info["speed_mbps"] = int(slurp(f"/sys/class/net/{name}/speed")) or None
         except (OSError, ValueError):
             pass
     if nic.get("wireless") and iw:
@@ -255,12 +258,12 @@ def nic_inventory(ctx, ph, nic: dict) -> dict:
               if w.get("signal_dbm") is not None else f"state {nic['state']} (iw not available)")
     else:
         if eth:
-            ev = (f"{info.get('model') or info.get('driver')}: link {info.get('speed_mbps') or '?'} Mb/s "
+            ev = (f"{info.get('model') or info.get('driver')}: link {info.get('speed_mbps') or '?'} Mbit/s "
                   f"{(info.get('duplex') or '').lower()}, adapter supports up to {info.get('supported_max') or '?'} "
-                  "Mb/s" + (f", other end advertises up to {info['partner_max']} Mb/s" if info.get("partner_max")
+                  "Mbit/s" + (f", other end advertises up to {info['partner_max']} Mbit/s" if info.get("partner_max")
                             else "") + f", driver {info.get('driver')}, firmware {info.get('firmware') or '?'}")
         else:
-            ev = (f"{info.get('model') or info.get('driver')}: link {info.get('speed_mbps') or '?'} Mb/s (sysfs); "
+            ev = (f"{info.get('model') or info.get('driver')}: link {info.get('speed_mbps') or '?'} Mbit/s (sysfs); "
                   "install ethtool for supported / link-partner speeds, duplex and error counters")
     st = "ok" if nic["state"] == "up" else "skipped"
     _step(ph, f"nic_{name}", f"Adapter {name}{' (Wi-Fi)' if nic.get('wireless') else ''}", st,
@@ -272,6 +275,7 @@ def nic_inventory(ctx, ph, nic: dict) -> dict:
 
 def gateway_steps(ctx, ph, gw: str, dev: str, count: int) -> None:
     ping = "ping"
+    ctx.doing(f"pinging the gateway {gw} ({count} pings)")
     r = ctx.exec([ping, "-c", str(count), "-i", "0.2", "-q", "-I", dev, gw], timeout=count + 30,
                  raw_name="net_local_gateway_ping")
     sent, got = num(r"(\d+) packets transmitted", r.output), num(r"(\d+) received", r.output)
@@ -373,6 +377,7 @@ def loopback_tests(ctx, ph, plan: dict) -> None:
         secs = int(plan.get("loopback_secs") or 10)
         for n in plan.get("loopback_streams") or [1]:
             tag = "1 stream" if n == 1 else f"{n} streams"
+            ctx.doing(f"loopback TCP, {tag} ({secs} s)")
             sample: dict = {}
             t = threading.Timer(secs / 2, lambda: sample.update(_ss_sample(ctx, port)))
             t.start()
@@ -390,6 +395,7 @@ def loopback_tests(ctx, ph, plan: dict) -> None:
             if sample.get("sockets"):
                 ph.extra.setdefault("ss", {})[tag] = sample
         if plan.get("loopback_udp"):
+            ctx.doing(f"loopback UDP flood ({secs} s)")
             r, data = _client(ctx, ip, port, secs, 1, udp=True, raw="net_local_iperf3_udp")
             s = (data.get("end") or {}).get("sum") or {}
             if s.get("bits_per_second"):
@@ -416,7 +422,8 @@ def netem_tests(ctx, ph, plan: dict) -> None:
         _step(ph, "netem", title, "skipped", c.get("why") or "not consented")
         return
     if not ctx.sudo:
-        _step(ph, "netem", title, "skipped", "consented, but needs root and sudo isn't available")
+        _step(ph, "netem", title, "skipped", "consented, but needs root and sudo isn't available"
+              + (f" ({ctx.sudo_why})" if getattr(ctx, "sudo_why", None) else ""))
         return
     ip = T.avail(ctx.tools, "iperf3")
     cur = run(["tc", "qdisc", "show", "dev", "lo"], timeout=5).stdout
@@ -432,7 +439,9 @@ def netem_tests(ctx, ph, plan: dict) -> None:
     try:
         for rtt in plan.get("netem_rtts") or [20]:
             delay = rtt / 2   # every loopback packet passes lo once each way: data + ACK = 2 x delay
-            add = ctx.exec(["sudo", "-n", "tc", "qdisc", "add", "dev", "lo", "root", "netem", "delay",
+            # a fixed handle marks the qdisc as ours, so a run killed mid-test can be cleaned up next time
+            add = ctx.exec(["sudo", "-n", "tc", "qdisc", "add", "dev", "lo", "root", "handle", recovery.NETEM_HANDLE,
+                            "netem", "delay",
                             f"{delay:g}ms", "limit", "100000"], timeout=15, raw_name="net_local_netem",
                            tool="iproute2")
             if not add.ok:
@@ -441,12 +450,17 @@ def netem_tests(ctx, ph, plan: dict) -> None:
                 break
             undo = cleanup.register_undo("tc netem on lo", lambda: run(
                 ["sudo", "-n", "tc", "qdisc", "del", "dev", "lo", "root"], timeout=15))
+            # a system change: always on the console, not just the status line
+            info(f"Latency emulation: {rtt} ms round-trip delay added to lo for ~{secs} s (removed afterwards)")
+            ctx.doing(f"latency emulation, TCP at {rtt} ms RTT ({secs} s)")
             try:
                 pr = run(["ping", "-c", "3", "-i", "0.2", "-q", "127.0.0.1"], timeout=15)
                 real = num(r"= [\d.]+/([\d.]+)/", pr.output)
                 r, data = _client(ctx, ip, port, secs, 1, raw=f"net_local_iperf3_netem_{rtt}")
             finally:
                 undone, why = cleanup.undo_now(undo)
+                if undone:
+                    info("Latency emulation: delay removed from lo")
                 if not undone:
                     ph.note(f"could not remove the netem delay from lo right away ({why}); "
                             "retried at the end of the test")
@@ -464,6 +478,12 @@ def netem_tests(ctx, ph, plan: dict) -> None:
         left = run(["tc", "qdisc", "show", "dev", "lo"], timeout=5).stdout
         if "netem" in left:   # belt and braces: never leave a delay on lo
             run(["sudo", "-n", "tc", "qdisc", "del", "dev", "lo", "root"], timeout=15)
+            if "netem" in run(["tc", "qdisc", "show", "dev", "lo"], timeout=5).stdout:
+                msg = ("the latency emulation is STILL on lo (could not remove it). Remove it with: "
+                       "sudo tc qdisc del dev lo root")
+                warn(msg)
+                ph.note(msg)
+                _step(ph, "netem_cleanup", "Remove latency emulation from lo", "failed", msg)
 
 
 # ------------------------------------------------------------------ NIC self-test (ethtool -t)
@@ -482,10 +502,13 @@ def selftest(ctx, ph, nics: list[dict]) -> None:
         _step(ph, "selftest", title, "skipped", c.get("why") or "not consented")
         return
     if not ctx.sudo:
-        _step(ph, "selftest", title, "skipped", "consented, but needs root and sudo isn't available")
+        _step(ph, "selftest", title, "skipped", "consented, but needs root and sudo isn't available"
+              + (f" ({ctx.sudo_why})" if getattr(ctx, "sudo_why", None) else ""))
         return
     for n in cands:
         name = n["name"]
+        info(f"NIC self-test: {name} goes offline for the test")
+        ctx.doing(f"NIC self-test on {name} (link down)")
         t0 = time.monotonic()
         r = ctx.exec(["sudo", "-n", eth, "-t", name, "offline"], timeout=180, raw_name="net_local_selftest")
         res = re.search(r"test result is (\w+)", r.output)
@@ -495,7 +518,7 @@ def selftest(ctx, ph, nics: list[dict]) -> None:
         back = None
         while time.monotonic() - t0 < 60:
             try:
-                if open(f"/sys/class/net/{name}/operstate").read().strip() == "up":
+                if (read(f"/sys/class/net/{name}/operstate") or "") == "up":
                     back = time.monotonic() - t0
                     break
             except OSError:
@@ -531,7 +554,7 @@ def run_local(ctx) -> None:
         ph.extra["nics"] = inv
         for n in inv:
             if n.get("speed_mbps") and n.get("state") == "up":
-                ph.add(f"{n['name']} link speed", n["speed_mbps"], "Mb/s", "ethtool" if T.avail(ctx.tools, "ethtool")
+                ph.add(f"{n['name']} link speed", n["speed_mbps"], "Mbit/s", "ethtool" if T.avail(ctx.tools, "ethtool")
                        else "sysfs", better="info")
 
         _step(ph, "tcp_cfg", "TCP / queueing settings", "ok",

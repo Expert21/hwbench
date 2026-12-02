@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from statistics import median
 
 from .. import tools as T
 
@@ -25,6 +26,26 @@ def num(pattern: str, text: str, group: int = 1, flags: int = 0) -> float | None
         return None
 
 
+def repeats(ctx) -> int:
+    """How many times to run each short test (--repeat, 1-5)."""
+    return max(1, min(5, int(getattr(ctx.args, "repeat", 1) or 1)))
+
+
+def mark_repeat(ph, n: int) -> None:
+    """Record a repeat count in the phase settings only when it isn't the default, so default runs
+    still compare with runs made before --repeat existed, and N>1 runs are never mixed with N=1."""
+    if n > 1:
+        ph.extra.setdefault("settings", {})["repeat"] = n
+
+
+def run_repeated(n: int, once) -> tuple[float | None, list[float]]:
+    """Call once() n times; return (median of the values that came back, all values)."""
+    vals = [v for v in (once(i) for i in range(n)) if v is not None]
+    if not vals:
+        return None, []
+    return median(vals), vals
+
+
 def start_root_monitor(ctx, key: str, args: list[str], raw: str):
     """Start a root-only background monitor (e.g. turbostat) if tool + sudo are available."""
     path = T.avail(ctx.tools, key)
@@ -42,13 +63,18 @@ def turbostat_args() -> list[str]:
 
 
 def parse_turbostat(path: str) -> list[dict]:
-    """Return per-interval dicts from a turbostat summary log."""
-    rows, header = [], None
+    """Return per-interval dicts from a turbostat summary log file."""
     try:
-        lines = open(path).read().splitlines()
+        with open(path, errors="replace") as f:
+            return parse_turbostat_text(f.read())
     except OSError:
-        return rows
-    for line in lines:
+        return []
+
+
+def parse_turbostat_text(text: str) -> list[dict]:
+    """Per-interval dicts from turbostat summary output (header lines repeat; rows must match them)."""
+    rows, header = [], None
+    for line in (text or "").splitlines():
         parts = line.split()
         if not parts:
             continue

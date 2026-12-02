@@ -9,10 +9,13 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import re
+import shutil
 import signal
+import statistics
 import subprocess
 import sys
 import threading
@@ -26,10 +29,15 @@ sys.path.insert(0, HERE)
 from suite import VERSION, cleanup, crosscheck as CC, hw as HW, installer, plan as PLAN, specs as SPECS, throttle  # noqa: E402
 from suite import tools as T  # noqa: E402
 from suite import consent as CONSENT  # noqa: E402
+from suite import lock as LOCK, recovery as RECOVERY  # noqa: E402
+from suite import preflight as PRE  # noqa: E402
 from suite.bench import disk as DISK  # noqa: E402
 from suite.bench import cpu, disk, gpu, mem, net, netlocal  # noqa: E402
 from suite.report import html as HTML, md as MD  # noqa: E402
-from suite.report.json_out import atomic_write, write_json, previous_run, compare  # noqa: E402
+from suite.report.json_out import (atomic_write, write_json, comparable_runs, pick_previous,  # noqa: E402
+                                   previous_label, compare, SCHEMA_VERSION)  # noqa: E402
+from suite.analysis import analyse_run  # noqa: E402
+from suite.reanalyse import reanalyse  # noqa: E402
 from suite.runner import Context, ReportWriter, guarded, build_coverage  # noqa: E402
 from suite.sensors import Sampler  # noqa: E402
 from suite.util import info, warn, error, bold, green, red, yellow, dim, is_tty, ask, run  # noqa: E402
@@ -82,6 +90,12 @@ def parse_args(argv=None):
     p.add_argument("--reanalyse", metavar="RUN_DIR",
                    help="rebuild findings, cross-checks and reports of an existing run from its raw files "
                         "(no benchmarks run)")
+    p.add_argument("--repeat", type=int, default=1, metavar="N",
+                   help="run the short tests (sysbench CPU, 7-Zip, y-cruncher, STREAM, fio reads, clpeak) N times "
+                        "and report the median with its spread (1-5, default 1; within-run spread is always shown)")
+    p.add_argument("--leftovers", action="store_true",
+                   help="only list what earlier runs that didn't finish left behind (run folders, scratch files, "
+                        "processes, a network delay on lo), then exit; writes nothing")
     p.add_argument("--version", action="version", version=f"hwbench {VERSION}")
     a = p.parse_args(argv)
     a.disk_path_given = a.disk_path is not None
@@ -92,12 +106,11 @@ def parse_args(argv=None):
     comps = set(COMPONENTS)
     if a.only:
         comps = {c.strip() for c in a.only.split(",") if c.strip()}
-    if a.skip:
-        comps -= {c.strip() for c in a.skip.split(",")}
-    bad = comps - set(COMPONENTS)
+    skipped = {c.strip() for c in (a.skip or "").split(",") if c.strip()}
+    comps -= skipped
+    bad = (comps | skipped) - set(COMPONENTS)
     if bad:
         p.error(f"unknown component(s): {', '.join(sorted(bad))}")
-    skipped = {c.strip() for c in (a.skip or "").split(",")}
     if a.iperf and "net" not in comps and "net" not in skipped:
         comps.add("net")   # --iperf HOST implies the network component
     if a.allow_disruptive and a.no_disruptive:
@@ -118,6 +131,8 @@ def parse_args(argv=None):
         a.disk_size = "1G" if a.quick else "2G"   # fallback only; the run plan picks the real size
     if "disk" in comps and not os.path.isdir(a.disk_path):
         p.error(f"--disk-path {a.disk_path} is not a directory")
+    if not 1 <= a.repeat <= 5:
+        p.error("--repeat must be between 1 and 5")
     if a.interval < 0.25:
         p.error("--interval must be at least 0.25 s")
     if not is_tty() and not a.yes:
@@ -153,18 +168,21 @@ DISRUPTIVE = {
 
 def network_offers(tools, np: dict) -> tuple[list, dict]:
     """(offers, decisions already made because a test can't run here)."""
-    from suite.bench.netlocal import nic_supports_test
+    from suite.bench.netlocal import nic_test_support
     offers, out = [], {}
     eth = T.avail(tools, "ethtool")
     label = "NIC self-test"
     if eth:
-        sup = [i for i in np.get("interfaces", []) if nic_supports_test(eth, i)]
+        info_ = {i: nic_test_support(eth, i) for i in np.get("interfaces", [])}
+        sup = [i for i, (ok, _drv) in info_.items() if ok]
         if sup:
             offers.append(CONSENT.Offer("nic_selftest", label, "disruptive",
                                         DISRUPTIVE["nic_selftest"].format(ifaces=", ".join(sup)), needs_root=True))
         else:
+            drivers = ", ".join(f"{i}: {drv or '?'}" for i, (_ok, drv) in info_.items())
             out |= CONSENT.not_offered("nic_selftest", label, "disruptive",
-                                       "no adapter's driver supports the ethtool self-test")
+                                       "no adapter's driver supports the ethtool self-test" +
+                                       (f" ({drivers})" if drivers else ""))
     else:
         out |= CONSENT.not_offered("nic_selftest", label, "disruptive", "ethtool not installed")
     label = "latency emulation on lo"
@@ -183,12 +201,16 @@ def _primary_disks(args) -> list[str]:
 
 
 def _drive_write_bytes(dp: dict, t: dict) -> int:
+    """What the default tests write to one drive: the sequential write (one pass over the test file,
+    or seqwrite_io_size if larger) plus the random-write amount."""
     size = DISK.parse_size(str(dp.get("file_size") or "1G"))
     try:
-        size = min(size, int(os.statvfs(t["path"]).f_bavail * os.statvfs(t["path"]).f_frsize * 0.8))
+        st = os.statvfs(t["path"])
+        size = min(size, int(st.f_bavail * st.f_frsize * 0.8))
     except OSError:
         pass
-    return size + DISK.parse_size(str(dp.get("randwrite_io_size") or "0"))
+    seq = max(size, DISK.parse_size(str(dp.get("seqwrite_io_size") or size)))
+    return seq + DISK.parse_size(str(dp.get("randwrite_io_size") or "0"))
 
 
 def setup_consent(args, tools, pre_plan: dict) -> dict:
@@ -230,6 +252,11 @@ def setup_consent(args, tools, pre_plan: dict) -> dict:
                 t["slc_cap"] = cap
                 slc.append(CONSENT.slc_offer(t, cap))
             out |= CONSENT.decide(slc, args)
+    skipped = [v for v in out.values() if str(v.get("why", "")).startswith("not offered")]
+    if skipped:   # say why a test you might expect wasn't asked about
+        print(dim("  not asked about:"))
+        for v in skipped:
+            print(dim(f"    {v['label']}: {v['why'][len('not offered: '):]}"))
     return out
 
 
@@ -259,24 +286,30 @@ def apply_drive_consent(plan: dict, consent: dict, pre_plan: dict, args) -> None
 SUDO_STOP = threading.Event()
 
 
-def setup_sudo(args, tools, extra: list[str] | None = None) -> bool:
+def setup_sudo(args, tools, extra: list[str] | None = None) -> tuple[bool, str]:
+    """(sudo usable, why) - the why goes in the report, so a skipped root test says what happened."""
     root_tools = [t.key for t in tools if t.needs_root and t.available] + (extra or [])
-    if not root_tools or args.no_sudo:
-        return False
+    if not root_tools:
+        return False, "not needed"
+    if args.no_sudo:
+        return False, "--no-sudo"
     if run(["sudo", "-n", "true"], timeout=5).ok:
-        ok = True
-    elif is_tty() and ask(f"{', '.join(root_tools)} need root (RAM sticks, drive health, CPU power, the "
-                          "network tests you agreed to). Use sudo?", "yn", "y") == "y":
-        ok = subprocess.call(["sudo", "-v"]) == 0
+        ok, why = True, "already authorised"
+    elif not is_tty():
+        ok, why = False, "no terminal to ask for the password"
+    elif ask(f"{', '.join(root_tools)} need root (RAM sticks, drive health, CPU power, the "
+             "network tests you agreed to). Use sudo?", "yn", "y") != "y":
+        ok, why = False, "you answered no to sudo"
     else:
-        ok = False
+        ok = subprocess.call(["sudo", "-v"]) == 0
+        why = "password entered" if ok else "the sudo password wasn't accepted (or was cancelled)"
     if ok:
         def keepalive():
             while not SUDO_STOP.wait(60):   # refresh sudo's timestamp until the run ends
                 subprocess.call(["sudo", "-n", "-v"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         SUDO_STOP.clear()
         threading.Thread(target=keepalive, name="sudo-keepalive", daemon=True).start()
-    return ok
+    return ok, why
 
 
 def idle_phase(ctx, name: str, title: str, secs: float) -> None:
@@ -284,12 +317,10 @@ def idle_phase(ctx, name: str, title: str, secs: float) -> None:
         ph.extra["no_results_expected"] = True
         if name == "cooldown":   # how hot things start depends on which benchmarks ran before it
             ph.extra["settings"] = {"after": ",".join(sorted(ctx.args.components)), "secs": int(secs)}
-        end = time.monotonic() + secs
-        while time.monotonic() < end:
-            time.sleep(0.5)
+        time.sleep(secs)   # one interruptible wait (Ctrl+C still lands here)
 
         def summarise():
-            rows = [r for r in ctx.sampler.snapshot() if r.get("phase") == name]
+            rows = [r for r in ctx.sampler.rows_of(name) if not r.get("mixed")]
             for col, label, unit in (("cpu_temp", "CPU temp", "°C"), ("gpu0_junction", "GPU hotspot", "°C"),
                                      ("gpu0_edge", "GPU edge", "°C"), ("cpu_mhz_avg", "CPU clock", "MHz"),
                                      ("cpu_load", "CPU load", "%")):
@@ -312,296 +343,139 @@ def idle_phase(ctx, name: str, title: str, secs: float) -> None:
         ph.post.append(summarise)
 
 
-def finalize_findings(phases, samples, thresholds, specs, checks):
-    findings, verdict = throttle.analyse(phases, samples, thresholds, specs)
-    extra = CC.as_findings(checks)
-    if extra:
-        order = {"throttling": 0, "warning": 1, "info": 2, "ok": 3}
-        findings = sorted(findings + extra, key=lambda f: order.get(f["severity"], 9))
-        n = len(extra)
-        verdict += f"; {n} tool disagreement{'s' if n != 1 else ''} (see Cross-checks)"
-    return findings, verdict
+def planned_phases(comps, targets: list[dict], hw, args) -> list[tuple[str, str, str]]:
+    """(name, component, title) of the phases this run expects, in run order (for "pending" rows)."""
+    out = [("idle", "system", "Idle baseline")]
+    if "cpu" in comps:
+        out += [("cpu_single", "cpu", "CPU single-thread"), ("cpu_multi", "cpu", "CPU multi-thread")]
+    if "mem" in comps:
+        out.append(("mem", "mem", "Memory bandwidth"))
+    if "disk" in comps:
+        for t in targets:
+            if t.get("path"):
+                lab = (t.get("disks") or [t.get("dev") or "disk"])[0]
+                out += [(f"disk_{lab}_{job}", "disk", f"Storage {lab}: {job}")
+                        for job in ("seqwrite", "seqread", "randread", "randwrite")]
+    if "gpu" in comps and hw.gpus:
+        out += [("gpu_graphics", "gpu", "GPU graphics"), ("gpu_compute", "gpu", "GPU compute")]
+    if "net" in comps:
+        out.append(("net_local", "net", "Local network (no server)"))
+        if args.iperf:
+            out.append(("net", "net", f"Network to {args.iperf}"))
+    if "cpu" in comps:
+        out.append(("cpu_sustained", "cpu", "CPU sustained load"))
+    if "gpu" in comps and hw.gpus:
+        out.append(("gpu_sustained", "gpu", "GPU sustained load"))
+    out.append(("cooldown", "system", "Cooldown"))
+    return out
 
 
-def _read(path: str) -> str:
-    with open(path, errors="replace") as f:
-        return f.read()
+REPORT_FIXED = 10 * 2 ** 20   # reports, raw tool output and specs, besides the logs that grow with time
+SAMPLE_BYTES_S = 2_000       # samples.csv per second of run
+GPU_MONITOR_BYTES_S = 35_000  # amdgpu_top --json: ~35 KB per 1 s sample (most of a 58 MB full run)
 
 
-def _load_samples(path: str) -> list[dict]:
-    import csv
-    rows = []
+def report_space(args) -> tuple[int, int, str]:
+    """(bytes the run folder will likely need, bytes free there, the existing dir checked)."""
+    secs = (25 if args.quick else 90) * 60 * max(1, args.repeat) ** 0.5
+    gpu_secs = (5 if args.quick else 20) * 60 if "gpu" in args.components else 0
+    need = int(REPORT_FIXED + SAMPLE_BYTES_S * secs + GPU_MONITOR_BYTES_S * gpu_secs)
+    d = os.path.abspath(args.results_dir)
+    while not os.path.isdir(d) and os.path.dirname(d) != d:
+        d = os.path.dirname(d)
+    return need, shutil.disk_usage(d).free, d
+
+
+def run_preflight(args, hw, tools, pre_plan: dict) -> dict | None:
+    """Read-only check of how busy and how power-configured the PC is; warns, never blocks."""
+    disks = list(_primary_disks(args)) if "disk" in args.components else []
+    for t in (pre_plan.get("disk") or {}).get("targets", []):
+        disks += [d for d in t.get("disks") or [] if d not in disks]
+    info(f"pre-flight check ({PRE.SECS:.0f} s: background load, power settings)...")
     try:
-        with open(path, newline="") as f:
-            for r in csv.DictReader(f):
-                row = {}
-                for k, v in r.items():
-                    if k in ("time", "phase"):
-                        row[k] = v
-                    elif v in ("", None):
-                        row[k] = None
-                    else:
-                        try:
-                            row[k] = float(v)
-                        except ValueError:
-                            row[k] = v
-                rows.append(row)
-    except OSError:
-        pass
-    return rows
-
-
-def _reparse(data: dict, raw_dir: str) -> None:
-    """Re-read raw tool output with the current parsers (fixes for runs made by older versions)."""
-    from suite.bench.common import num as _num, strip_ansi
-    from suite.bench import gpu as G
-    cores = (data.get("specs", {}).get("cpu") or {}).get("cores")
-    threads = (data.get("specs", {}).get("cpu") or {}).get("threads")
-    gname = next((g.get("name") for g in data.get("specs", {}).get("gpu", {}).get("gpus", []) if g.get("primary")), None)
-    gpci = next((g.get("pci") for g in data.get("specs", {}).get("gpu", {}).get("gpus", []) if g.get("primary")), None)
-
-    def has(ph, tool, metric):
-        return any(r["tool"] == tool and r["metric"] == metric for r in ph["results"])
-
-    def add(ph, metric, value, unit, tool, better="higher", **kw):
-        if value is not None and not has(ph, tool, metric):
-            r = {"metric": metric, "value": round(float(value), 3), "unit": unit, "tool": tool, "better": better}
-            r.update({k: v for k, v in kw.items() if v})
-            ph["results"].append(r)
-
-    for ph in data.get("phases", []):
-        ph.setdefault("failed_tools", [])
-
-        def raw(n: str) -> str:
-            return os.path.join(raw_dir, f"{n}.txt")
-        if ph["name"] in ("cpu_single", "cpu_multi") and os.path.exists(raw(f"{ph['name']}_ycruncher")):
-            out = strip_ansi(_read(raw(f"{ph['name']}_ycruncher")))
-            secs = _num(r"Total Computation Time:\s*([\d.]+)\s*seconds", out)
-            size = re.search(r"bench (\S+)", out)
-            if secs:
-                ph["notes"] = [n for n in ph["notes"] if not n.startswith("y-cruncher failed")]
-                add(ph, f"pi {size.group(1) if size else '?'} time", secs, "s", "y-cruncher", "lower")
-                eff = _num(r"Multi-core Efficiency:\s*([\d.]+)\s*%", out)
-                if ph["name"] == "cpu_multi" and eff:
-                    add(ph, "multi-core efficiency", eff, "%", "y-cruncher", "info")
-                if ph["status"] == "partial" and not any("failed" in n for n in ph["notes"]):
-                    ph["status"] = "ok"
-        if ph["name"] == "cpu_multi" and cores:
-            x = next((r["value"] for r in ph["results"] if r["metric"] == "scaling vs 1 thread"), None)
-            ph["results"] = [r for r in ph["results"] if r["metric"] != "scaling efficiency"]
-            if x:
-                add(ph, "scaling efficiency per core", 100 * x / cores, "%", "sysbench", "info")
-                if threads and threads > cores:
-                    add(ph, "SMT uplift", 100 * (x / cores - 1), "%", "sysbench", "info")
-        if ph["name"] == "mem":
-            sweep = (ph.get("extra") or {}).get("sysbench_sweep")
-            if sweep:   # rebuild the sweep's rows with the current analysis
-                ph["results"] = [r for r in ph["results"] if r["tool"] != "sysbench"]
-                mem.add_sweep_results(lambda m, v, u, t, better="higher", **kw: add(ph, m, v, u, t, better, **kw),
-                                      sweep)
-            for r in ph["results"]:
-                if r["tool"] == "sysbench" and not sweep:
-                    r["confidence"] = "low"   # pre-sweep runs: fixed 1 MiB shared block = CPU cache
-                elif r["tool"] == "STREAM-style":
-                    r["confidence"] = "high"
-        if ph["name"] == "gpu_sustained" and os.path.exists(raw("gpu_sustained_furmark")):
-            f = G.parse_furmark(_read(raw("gpu_sustained_furmark")), gname)
-            add(ph, "avg FPS", f.get("fps_avg"), "FPS", "furmark")
-            add(ph, "min FPS", f.get("fps_min"), "FPS", "furmark")
-            add(ph, "max FPS", f.get("fps_max"), "FPS", "furmark")
-            add(ph, "max GPU temperature (FurMark's sensor)", f.get("max_temp"), "°C", "furmark", "info")
-            add(ph, "max core clock (FurMark's sensor)", f.get("max_clock"), "MHz", "furmark", "info")
-        if ph["name"] in ("gpu_graphics", "gpu_sustained", "gpu_compute"):
-            ph.setdefault("extra", {})["vendor_monitor"] = G.monitor_findings(raw_dir, ph["name"], gpci)
-        if ph.get("component") == "disk" and "job" not in ph.get("extra", {}):
-            ph.setdefault("extra", {})["job"] = ph["name"].rsplit("_", 1)[-1]
-        if ph["name"] == "net" and not (ph.get("extra") or {}).get("steps"):
-            _reparse_net(ph, raw_dir, add)
-        tgt = (ph.get("extra") or {}).get("target")
-        if ph.get("component") == "disk" and tgt and tgt.get("path") and "stack" not in tgt \
-                and os.path.isdir(tgt["path"]):
-            tgt["stack"] = HW.storage_stack(tgt["path"])
-        if ph["name"] == "gpu_compute" and os.path.exists(raw("gpu_compute_clpeak")) and not ph["results"]:
-            # clpeak 3.x output (older versions of this script couldn't parse it); keep only the
-            # benchmarked GPU - an unrestricted fallback run also covered the iGPU and the CPU
-            res = G.clpeak3_parse(_read(raw("gpu_compute_clpeak")))
-            key = (gname or "").lower().replace("amd radeon ", "").replace("nvidia geforce ", "")
-            res = {d: v for d, v in res.items() if key and key in d.lower()}
-            if res:
-                for dev, v in res.items():
-                    api = dev.split(":", 1)[0]
-                    for k, label, unit in G.CLPEAK3_METRICS:
-                        add(ph, f"{label} ({api})", v.get(k), unit, "clpeak")
-                ph["extra"]["all_devices"] = res
-                ph["failed_tools"] = [t for t in ph.get("failed_tools", []) if t.get("tool") != "clpeak"]
-                ph["notes"] = [n for n in ph["notes"] if not n.startswith("clpeak failed")] + [
-                    "re-parsed clpeak 3.x output; this run's clpeak also benchmarked the iGPU and CPU "
-                    "(fixed: now only the graphics card runs)"]
-                ph["status"] = "ok"
-
-
-def _raw_result(path: str):
-    """Last command recorded in a raw/<name>.txt file -> CmdResult."""
-    from suite.util import CmdResult
-    txt = _read(path)
-    blocks = txt.split("\n$ ")
-    last = blocks[-1].lstrip("$ ")
-    m = re.match(r"(.*)\n# exit=(-?\d+) timed_out=(\w+)\n", last)
-    if not m:
-        return CmdResult([], 1, last, "")
-    body = last[m.end():]
-    out, _, err = body.partition("\n# --- stderr ---\n")
-    return CmdResult(m.group(1).split(), int(m.group(2)), out, err, timed_out=m.group(3) == "True")
-
-
-def _reparse_net(ph: dict, raw_dir: str, add) -> None:
-    """Rebuild the step log of a network phase from its raw files (runs made before steps existed)."""
-    from suite.bench import net as NET
-
-    class _P:   # the bits of a Phase the net helpers use
-        extra = {"steps": []}
-
-        def add(self, metric, value, unit, tool, better="higher"):
-            add(ph, metric, value, unit, tool, better)
-    P = _P()
-    P.extra = {"steps": []}
-    host = (ph.get("extra", {}).get("settings") or {}).get("host") or ph["title"].rsplit(" ", 1)[-1]
-    rt = ph.get("extra", {}).get("route") or {}
-    NET._step(P, "route", "Route to server", "ok" if rt.get("iface") else "skipped",
-              f"via {rt['iface']} (from the run plan; gateway not recorded by this run)" if rt.get("iface")
-              else "not recorded by this run")
-    ping_raw = os.path.join(raw_dir, "net_ping.txt")
-    if os.path.exists(ping_raw):
-        ph["results"] = [r for r in ph["results"] if r["tool"] != "ping"]   # re-derived below
-
-        class _C:
-            def exec(self, *a, **k):
-                return _raw_result(ping_raw)
-        NET._ping_step(_C(), P, host, 0)
-    NET._step(P, "arp", "Link-layer neighbour (ARP)", "skipped", "not recorded by this run (added in 0.3.1-2)")
-    first = True
-    for fn in sorted(os.listdir(raw_dir), key=lambda f: (int(re.sub(r"\D", "", f) or 0), "download" in f)):
-        m = re.match(r"net_iperf3_(upload|download)_(\d+)\.txt$", fn)
-        if not m:
-            continue
-        r = _raw_result(os.path.join(raw_dir, fn))
-        try:
-            data = json.loads(r.stdout[r.stdout.index("{"):r.stdout.rindex("}") + 1])
-        except ValueError:
-            data = {}
-        label, n = m.group(1), int(m.group(2))
-        tag = "1 stream" if n == 1 else f"{n} streams"
-        if first:
-            first = False
-            if NET._connect_step(P, host, data, data.get("error") or "", r):
-                si = NET.server_info(data)
-                NET._step(P, "server_info", "Server identity", "ok" if si.get("system") else "skipped",
-                          f"{si.get('version')} on {si['system']}" if si.get("system") else
-                          "not requested by this run (added in 0.3.1-2), so the server's OS is unknown",
-                          os=NET.server_os(si.get("system")))
-                ph["extra"]["server_os"] = NET.server_os(si.get("system"))
-        end = data.get("end") or {}
-        rx = (end.get("sum_received") or {}).get("bits_per_second")
-        retr = (end.get("sum_sent") or {}).get("retransmits")
-        NET._step(P, f"iperf3_{label}_{n}", f"iperf3 {label}, {tag}", "ok" if rx else "failed",
-                  (f"{rx / 1e6:.0f} Mbit/s" + (f", {retr} retransmits" if retr is not None else "")) if rx
-                  else (data.get("error") or r.describe_failure() or "no result"))
-        if label == "upload" and rx:
-            NET.tcp_rtt(P.add, end, tag)
-    ph["extra"]["steps"] = P.extra["steps"]
-    bad = [s["step"] for s in P.extra["steps"] if s["status"] == "failed"]
-    ph["notes"] = [n for n in ph["notes"] if "ping" not in n and not n.startswith("failed step")]
-    if bad:
-        ph["notes"].append("failed step(s): " + ", ".join(bad) + " - see Network test steps")
-        if ph.get("status") == "ok":
-            ph["status"] = "partial"
-
-
-def reanalyse(run_dir: str, args) -> int:
-    run_dir = os.path.abspath(run_dir)
-    path = os.path.join(run_dir, "report.json")
-    try:
-        with open(path) as f:
-            data = json.load(f)
+        pre = PRE.collect(hw, SPECS.cpu_info(tools), disks)
     except (OSError, ValueError) as e:
-        error(f"cannot read {path}: {e}")
-        return 1
-    samples = _load_samples(os.path.join(run_dir, "samples.csv"))
-    _reparse(data, os.path.join(run_dir, "raw"))
-    phases = data.get("phases", [])
-    specs = data.get("specs", {})
-    mem = specs.get("memory", {})
-    if mem.get("dimms"):
-        mem.update(SPECS.theoretical_bandwidth(mem["dimms"]))
-    plan = data.get("plan") or {}
-    if not plan.get("cpu") and specs.get("cpu"):
-        plan["cpu"] = {"cores": specs["cpu"].get("cores"), "threads": specs["cpu"].get("threads")}
-    # settings that decide whether a result can be compared with the previous run (older versions
-    # didn't record them; the plan has them)
-    gp = plan.get("gpu") or {}
+        warn(f"pre-flight check failed: {e}")
+        return None
+    for line in PRE.summary_lines(pre):
+        print(dim("  " + line))
+    for f in PRE.findings(pre):
+        (warn if f["severity"] == "warning" else info)(f"{f['title']}: {f['detail']}")
+    return pre
 
-    def res_s(k: str) -> str:
-        return "x".join(map(str, gp.get(k) or [])) or "default"
-    for ph in phases:
-        ex = ph.setdefault("extra", {})
-        if "settings" in ex or not plan:
-            continue
-        if ph["name"] == "gpu_graphics" and gp:
-            ex["settings"] = {"resolution": res_s("resolution"), "vkmark_size": res_s("vkmark_size")}
-        elif ph["name"] == "gpu_sustained" and gp:
-            ex["settings"] = {"resolution": res_s("resolution"), "secs": gp.get("sustained_secs")}
-        elif ph["name"] == "mem" and plan.get("mem"):
-            ex["settings"] = {"stream_elements": plan["mem"].get("stream_elements"),
-                              "sysbench_secs": plan["mem"].get("sysbench_secs")}   # runs before 0.4.1
-        elif ph["name"] == "cooldown":
-            # the duration wasn't recorded by this run: leave it unknown rather than guess
-            ex["settings"] = {"after": ",".join(sorted(data.get("meta", {}).get("components") or [])),
-                              "secs": None}
-        elif ph.get("component") == "disk" and plan.get("disk") and ex.get("target", {}).get("file_size"):
-            dp, st = plan["disk"], ex["target"].get("stack") or {}
-            secs = dp.get("seqwrite_secs") if ex.get("job") == "seqwrite" else dp.get("other_secs")
-            ex["settings"] = {"file_size": ex["target"]["file_size"], "secs": secs, "fs": st.get("fs"),
-                              "encrypted": st.get("encrypted")}
-    prev = previous_run(os.path.dirname(run_dir), run_dir, bool(data.get("meta", {}).get("quick")), older_only=True,
-                        components=data.get("meta", {}).get("components"))
-    data["previous_run"] = (prev or {}).get("meta", {}).get("started")
-    data["comparison"] = compare(prev, phases)
-    data["crosschecks"] = CC.analyse(phases, samples, specs, plan)
-    data["findings"], data["verdict"] = finalize_findings(phases, samples, data.get("thresholds", {}), specs,
-                                                          data["crosschecks"])
-    data["sensor_stats"] = throttle.sensor_stats(phases, samples, data.get("columns", []))
-    ledger = data.get("ledger")
-    if ledger is None:   # runs from older versions: infer which tools ran from their raw output files
-        ledger = {}
-        keys = sorted((t["tool"] for t in data.get("tools", [])), key=len, reverse=True)
-        for fn in sorted(os.listdir(os.path.join(run_dir, "raw"))):
-            stem = fn.rsplit(".", 1)[0].replace("ycruncher", "y-cruncher")
-            key = next((k for k in keys if stem.endswith("_" + k) or f"_{k}_" in stem), None)
-            if key:
-                size = os.path.getsize(os.path.join(run_dir, "raw", fn))
-                e = ledger.setdefault(key, {"attempts": 0, "ok": 0, "phases": [], "skipped": []})
-                e["attempts"] += 1
-                e["ok"] += size > 200
-    data["coverage"] = build_coverage(data.get("tools", []), phases, ledger,
-                                      data.get("meta", {}).get("components", []))
-    data.setdefault("meta", {})["reanalysed"] = datetime.now().isoformat(timespec="seconds")
-    write_json(path, data)
-    atomic_write(os.path.join(run_dir, "report.md"), MD.render(data))
-    atomic_write(os.path.join(run_dir, "report.html"), HTML.render(data, samples))
-    info(f"re-analysed {run_dir}")
-    print(bold("Verdict: ") + (data["verdict"] or ""))
-    for f in data["findings"]:
-        if f["severity"] in ("throttling", "warning"):
-            print(f"  {f['severity'].upper():<11} {f['component']}: {f['title']}")
-    return 0
+
+SETTLE_MARGIN = 3.0   # °C above the idle baseline that counts as "cooled down"
+
+
+def settle(ctx, before: str, title: str, cols: tuple[str, ...]) -> None:
+    """Wait until the given temperatures are back within SETTLE_MARGIN of the idle baseline, so a
+    sustained test doesn't start already heat-soaked by the phase before it. Capped; never fails."""
+    idle_rows = [r for r in ctx.sampler.rows_of("idle") if not r.get("mixed")]
+    base = {}
+    for c in cols:
+        v = [r[c] for r in idle_rows if isinstance(r.get(c), (int, float))]
+        if v:
+            base[c] = statistics.median(v)
+    if not base:
+        return   # no idle baseline (or no sensors): nothing to wait for
+    cap = ctx.dur(60, 180)
+    with ctx.phase(f"settle_{before}", "system", f"Cooling down before {title}") as ph:
+        ph.extra["no_results_expected"] = True
+
+        def now() -> dict:
+            lt = ctx.sampler.latest or {}
+            return {c: lt[c] for c in base if isinstance(lt.get(c), (int, float))}
+
+        start, t0 = now(), time.monotonic()
+        reached = False
+        while time.monotonic() - t0 < cap:
+            cur = now()
+            if cur and all(cur[c] <= base[c] + SETTLE_MARGIN for c in cur):
+                reached = True
+                break
+            time.sleep(1.0)
+        waited, end = time.monotonic() - t0, now()
+        ph.extra["settle"] = {"idle": base, "start": start, "end": end, "waited_s": round(waited, 1),
+                              "reached": reached, "margin_c": SETTLE_MARGIN, "cap_s": cap}
+        ph.add("wait time", waited, "s", "sensors", better="info")
+        if not reached:
+            over = ", ".join(f"{c} {end[c] - base[c]:+.0f} °C" for c in end)
+            ph.note(f"still warm after {cap:.0f} s; {title} started above idle ({over})")
+
+
+_RUN_DIR_MADE = False   # set right before the first disk write
 
 
 def main(argv=None) -> int:
     # make sure Ctrl-C raises KeyboardInterrupt even if the parent shell set SIGINT to "ignore"
     signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        if _RUN_DIR_MADE:   # the run's own handlers write the reports; this is a second Ctrl+C
+            raise
+        error("aborted - nothing was written to disk.")
+        return 130
+
+
+def _main(argv=None) -> int:
+    global _RUN_DIR_MADE
     args = parse_args(argv)
     if args.reanalyse:
         return reanalyse(args.reanalyse, args)
+    cleanup.install_signal_handlers()   # SIGTERM / SIGHUP behave like Ctrl+C from here on
+    ok, holder = LOCK.acquire()
+    if not ok:
+        error(f"another hwbench run is in progress (pid {holder or '?'}); one run at a time "
+              "- two would measure each other. Nothing was written.")
+        return 1
+    leftovers = RECOVERY.scan(args.results_dir, RECOVERY.roots([args.disk_path]))
+    if args.leftovers:
+        RECOVERY.print_scan(leftovers)
+        return 0 if RECOVERY.empty(leftovers) else 1
+    if not RECOVERY.empty(leftovers):
+        RECOVERY.print_scan(leftovers)
+        info("these get cleaned up once the run starts")
     print(bold(f"hwbench {VERSION}") + dim(f"  ({'quick' if args.quick else 'full'} run, components: "
                                            f"{', '.join(sorted(args.components))})"))
 
@@ -623,9 +497,6 @@ def main(argv=None) -> int:
         error(str(e))
         error("aborting - nothing was written to disk.")
         return 1
-    except KeyboardInterrupt:
-        error("aborted - nothing was written to disk.")
-        return 130
     if installed:
         info("installed: " + ", ".join(installed))
         T.print_table(tools)
@@ -637,18 +508,40 @@ def main(argv=None) -> int:
     if "disk" in args.components:
         pre_plan["disk"] = PLAN.disk_plan(args, args.quick, PLAN.mem_total())
     consent = setup_consent(args, tools, pre_plan)
-    sudo = setup_sudo(args, tools, [v["label"] for v in consent.values() if v.get("granted") and v.get("needs_root")])
+    remove_netem = bool(leftovers["netem"]) and is_tty() and ask(
+        f"A run that was killed left a network delay on lo ({leftovers['netem']}): every program talking to "
+        "this PC over localhost is slowed by it. Remove it (needs sudo)?", "yn", "y") == "y"
+    root_extra = [v["label"] for v in consent.values() if v.get("granted") and v.get("needs_root")]
+    root_extra += ["removing the leftover delay on lo"] if remove_netem else []
+    root_extra += ["stopping a leftover root monitor"] if any(p["owner"] == "root" for p in leftovers["procs"]) else []
+    sudo, sudo_why = setup_sudo(args, tools, root_extra)
+    lost = [v["label"] for v in consent.values() if v.get("granted") and v.get("needs_root")]
+    if not sudo and lost:   # say it now, not 3 minutes later in the step log
+        warn(f"without sudo ({sudo_why}), these tests you agreed to will be skipped: {', '.join(lost)}")
+    pre = run_preflight(args, hw, tools, pre_plan)
+    need, free, where = report_space(args)
+    if free < need:
+        error(f"not enough space for the reports in {where}: needs ~{need >> 20} MB, {free >> 20} MB free. "
+              "Free some space or pass --results-dir. Nothing was written.")
+        return 1
+    if free < 3 * need:
+        warn(f"little space for the reports in {where}: needs ~{need >> 20} MB, {free >> 20} MB free")
 
     # ------------------------------------------------------------ 3. run setup (first disk writes)
     started = datetime.now()
     stamp = started.strftime("%Y-%m-%d_%H%M%S")
     run_dir = os.path.join(args.results_dir, stamp)
     raw_dir = os.path.join(run_dir, "raw")
+    _RUN_DIR_MADE = True
+    os.environ[RECOVERY.ENV] = stamp   # every tool started from here on carries it (see suite/recovery.py)
+    recovered = RECOVERY.fix(leftovers, sudo, remove_netem) if not RECOVERY.empty(leftovers) else []
     os.makedirs(raw_dir, exist_ok=True)
+    cleanup.set_console_log(os.path.join(run_dir, "console.log"))
     work_dir = cleanup.make_dir(prefix="hwbench-")
 
     info("collecting hardware specs...")
     specs = SPECS.collect(hw, tools, sudo)
+    specs["preflight"] = pre
     plan = PLAN.build(hw, specs, tools, args)
     apply_drive_consent(plan, consent, pre_plan, args)
     if consent:
@@ -666,17 +559,30 @@ def main(argv=None) -> int:
     sampler = Sampler(hw, os.path.join(run_dir, "samples.csv"), args.interval,
                       extra_disks=list(dict.fromkeys(disk_devs)))
 
-    state = {"status": "running", "findings": [], "verdict": None, "finished": None, "crosschecks": []}
-    prev = previous_run(args.results_dir, run_dir, args.quick, components=args.components)
+    state = {"status": "running", "findings": [], "verdict": None, "finished": None, "crosschecks": [],
+             "history": {}}
+    prev_runs = comparable_runs(args.results_dir, run_dir, args.quick)
+
+    planned = planned_phases(args.components, targets, hw, args)
 
     def build() -> dict:
         phases = [p.as_dict() for p in ctx.phases]
+        if state["status"] == "running":   # live reports also show what is still to come
+            seen = {p["name"] for p in phases}
+            phases += [{"name": n, "component": c, "title": t, "status": "pending", "t_start": None, "t_end": None,
+                        "results": [], "notes": [], "extra": {}, "failed_tools": []}
+                       for n, c, t in planned
+                       if not any(n == x or n.startswith(x + "_") for x in seen)]   # disk_X skipped -> its jobs too
         samples = sampler.snapshot()
+        picked = pick_previous(prev_runs, phases, args.components)
+        prev_when, prev_per_phase = previous_label(picked)
         return {
             "meta": {"tool": "hwbench", "version": VERSION, "hostname": specs["system"].get("hostname"),
                      "started": started.strftime("%Y-%m-%d %H:%M:%S"), "finished": state["finished"], "status": state["status"],
-                     "quick": args.quick, "components": sorted(args.components), "sudo": sudo,
-                     "argv": sys.argv[1:], "run_dir": run_dir},
+                     "quick": args.quick, "components": sorted(args.components), "sudo": sudo, "sudo_why": sudo_why,
+                     "argv": sys.argv[1:], "run_dir": run_dir, "recovered": recovered, "schema_version": SCHEMA_VERSION,
+                     "rules_version": throttle.RULES_VERSION,
+                     "telemetry": {**sampler.telemetry(), "report_writes": writer.stats()}},
             "verdict": state["verdict"],
             "findings": state["findings"],
             "specs": specs,
@@ -686,8 +592,10 @@ def main(argv=None) -> int:
             "phases": phases,
             "sensor_stats": throttle.sensor_stats(phases, samples, sampler.columns),
             "columns": sampler.columns,
-            "previous_run": (prev or {}).get("meta", {}).get("started"),
-            "comparison": compare(prev, phases),
+            "previous_run": prev_when,
+            "previous_runs": prev_per_phase,
+            "comparison": compare(picked, phases),
+            "history": state["history"],
             "plan": plan,
             "crosschecks": state["crosschecks"],
             "coverage": build_coverage([t.as_dict() for t in tools], phases, ctx.ledger, sorted(args.components)),
@@ -701,7 +609,7 @@ def main(argv=None) -> int:
 
     writer = ReportWriter(write_reports)
     ctx = Context(args, tools, hw, sampler, work_dir, raw_dir, on_change=writer.poke)
-    ctx.sudo = sudo
+    ctx.sudo, ctx.sudo_why = sudo, sudo_why
     ctx.plan = plan
     ctx.consent = consent
 
@@ -716,28 +624,35 @@ def main(argv=None) -> int:
     try:
         time.sleep(min(2.0, args.interval * 2))
         idle_phase(ctx, "idle", "Idle baseline", ctx.dur(20, 60))
+        # short "fresh" tests first, while everything is cool; the sustained heat-soak tests last,
+        # each after a settle gate, so no short test inherits heat from a long one
         if "cpu" in comps:
             single = guarded(cpu.run_single, ctx)
             guarded(cpu.run_multi, ctx, single)
-            guarded(cpu.run_sustained, ctx)
         if "mem" in comps:
             guarded(mem.run_mem, ctx)
         if "disk" in comps:
             guarded(disk.run_disk, ctx, targets)
-        if "gpu" in comps:
-            if not hw.gpus:
-                ctx.skipped_phase("gpu_graphics", "gpu", "GPU graphics", "no GPU detected")
-            else:
-                guarded(gpu.run_graphics, ctx)
-                guarded(gpu.run_compute, ctx)
-                guarded(gpu.run_sustained, ctx)
+        gpu_ok = "gpu" in comps and bool(hw.gpus)
+        if "gpu" in comps and not hw.gpus:
+            ctx.skipped_phase("gpu_graphics", "gpu", "GPU graphics", "no GPU detected", kind="unsupported")
+        if gpu_ok:
+            guarded(gpu.run_graphics, ctx)
+            guarded(gpu.run_compute, ctx)
         if "net" in comps:
             guarded(netlocal.run_local, ctx)   # always: this PC + its default gateway
             if args.iperf:                     # only to a server the user named
                 if T.avail(tools, "iperf3"):
                     guarded(net.run_net, ctx, args.iperf)
                 else:
-                    ctx.skipped_phase("net", "net", f"Network to {args.iperf}", "iperf3 not installed")
+                    ctx.skipped_phase("net", "net", f"Network to {args.iperf}", "iperf3 not installed",
+                                      kind="unsupported")
+        if "cpu" in comps:
+            settle(ctx, "cpu_sustained", "CPU sustained load", ("cpu_temp",))
+            guarded(cpu.run_sustained, ctx)
+        if gpu_ok:
+            settle(ctx, "gpu_sustained", "GPU sustained load", ("gpu0_edge", "cpu_temp"))
+            guarded(gpu.run_sustained, ctx)
         idle_phase(ctx, "cooldown", "Cooldown", ctx.dur(20, 60))
         state["status"] = "complete"
     except KeyboardInterrupt:
@@ -755,17 +670,22 @@ def main(argv=None) -> int:
         ctx.stop_status()
         sampler.stop()
         state["finished"] = datetime.now().isoformat(timespec="seconds")
-        phases = [p.as_dict() for p in ctx.phases]
+        writer.stop()       # last live write; the analysed reports below replace it
         samples = sampler.snapshot()
-        state["crosschecks"] = CC.analyse(phases, samples, specs, plan)
-        state["findings"], state["verdict"] = finalize_findings(phases, samples, sampler.thresholds, specs,
-                                                                state["crosschecks"])
-        if state["status"] != "complete":
-            state["verdict"] += f" (incomplete run: {state['status']})"
-        writer.stop()       # final synchronous MD/JSON write
         data = build()
+        try:
+            analyse_run(data, samples, args.results_dir, run_dir, older_only=False)
+        except Exception as e:   # a bug in the analysis must not cost the measurements: write them anyway
+            import traceback
+            traceback.print_exc()
+            error(f"analysis failed ({type(e).__name__}: {e}); reports contain the raw results only - "
+                  f"fix and run: python3 hwbench.py --reanalyse {run_dir}")
+            data["verdict"] = f"Analysis failed ({type(e).__name__}); re-run with --reanalyse"
+        state["findings"], state["verdict"] = data.get("findings") or [], data["verdict"]
+        write_json(os.path.join(run_dir, "report.json"), data)
+        atomic_write(os.path.join(run_dir, "report.md"), MD.render(data))
         html_path = os.path.join(run_dir, "report.html")
-        atomic_write(html_path, HTML.render(data, sampler.snapshot()))
+        atomic_write(html_path, HTML.render(data, samples))
     except KeyboardInterrupt:
         warn("interrupted again during report writing; some reports may be incomplete")
         html_path = None
@@ -799,8 +719,10 @@ def main(argv=None) -> int:
         info(f"report (html):     {html_path}")
         if not args.no_open and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
             try:
+                # without the run tag: the browser outlives the run and isn't a leftover (suite/recovery.py)
+                env = {k: v for k, v in os.environ.items() if k != RECOVERY.ENV}
                 subprocess.Popen(["xdg-open", html_path], stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                                 stderr=subprocess.DEVNULL, start_new_session=True, env=env)
             except OSError:
                 pass
     return 0 if state["status"] == "complete" else (130 if state["status"] == "interrupted" else 1)

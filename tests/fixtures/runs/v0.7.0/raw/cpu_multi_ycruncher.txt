@@ -1,0 +1,244 @@
+$ /usr/bin/y-cruncher skip-warnings bench 100m
+# exit=0 timed_out=False
+[22;32my-cruncher v0.8.7 Build 9547-gcc[01;37m
+
+Detecting Environment...
+
+Hardware Features:
+(*) Indicates it is used explicitly by y-cruncher.
+
+CPU Vendor:
+    AMD         = [01;32mYes[01;37m
+    Intel       = [01;31mNo[01;37m
+
+OS Features:
+  * 64-bit      = [01;32mYes[01;37m
+  * OS AVX      = [01;32mYes[01;37m
+  * OS AVX512   = [01;32mYes[01;37m
+
+Hardware Features:
+    MMX         = [01;32mYes[01;37m
+  * x64         = [01;32mYes[01;37m
+  * ABM         = [01;32mYes[01;37m
+    RDRAND      = [01;32mYes[01;37m
+    RDSEED      = [01;32mYes[01;37m
+  * BMI1        = [01;32mYes[01;37m
+  * BMI2        = [01;32mYes[01;37m
+  * ADX         = [01;32mYes[01;37m
+    PREFETCHW   = [01;32mYes[01;37m
+    PREFETCHWT1 = [01;31mNo[01;37m
+    RDPID       = [01;32mYes[01;37m
+    SERIALIZE   = [01;31mNo[01;37m
+    CLDEMOTE    = [01;31mNo[01;37m
+
+SIMD: 128-bit
+  * SSE         = [01;32mYes[01;37m
+  * SSE2        = [01;32mYes[01;37m
+  * SSE3        = [01;32mYes[01;37m
+  * SSSE3       = [01;32mYes[01;37m
+    SSE4a       = [01;32mYes[01;37m
+  * SSE4.1      = [01;32mYes[01;37m
+  * SSE4.2      = [01;32mYes[01;37m
+    PCLMULQDQ   = [01;32mYes[01;37m
+    AES         = [01;32mYes[01;37m
+    SHA         = [01;32mYes[01;37m
+    GFNI        = [01;32mYes[01;37m
+    SM3         = [01;31mNo[01;37m
+
+SIMD: 256-bit
+  * AVX             = [01;32mYes[01;37m
+    FMA4            = [01;31mNo[01;37m
+    XOP             = [01;31mNo[01;37m
+  * FMA3            = [01;32mYes[01;37m
+  * AVX2            = [01;32mYes[01;37m
+    VAES            = [01;32mYes[01;37m
+    VPCLMULQDQ      = [01;32mYes[01;37m
+  * AVX-GFNI        = [01;32mYes[01;37m
+    AVX-VNNI        = [01;32mYes[01;37m
+    AVX-VNNI_INT8   = [01;31mNo[01;37m
+    AVX-IFMA        = [01;31mNo[01;37m
+    AVX-NE-CONVERT  = [01;31mNo[01;37m
+    AVX-VNNI_INT16  = [01;31mNo[01;37m
+    SHA512          = [01;31mNo[01;37m
+    SM4             = [01;31mNo[01;37m
+
+SIMD: 512-bit
+  * AVX512-F                = [01;32mYes[01;37m
+    AVX512-CD               = [01;32mYes[01;37m
+    AVX512-PF               = [01;31mNo[01;37m
+    AVX512-ER               = [01;31mNo[01;37m
+  * AVX512-VL               = [01;32mYes[01;37m
+  * AVX512-BW               = [01;32mYes[01;37m
+  * AVX512-DQ               = [01;32mYes[01;37m
+    AVX512-VPOPCNTDQ        = [01;32mYes[01;37m
+    AVX512-4VNNIW           = [01;31mNo[01;37m
+    AVX512-4FMAPS           = [01;31mNo[01;37m
+  * AVX512-IFMA             = [01;32mYes[01;37m
+  * AVX512-VBMI             = [01;32mYes[01;37m
+    AVX512-VNNI             = [01;32mYes[01;37m
+  * AVX512-VBMI2            = [01;32mYes[01;37m
+    AVX512-BITALG           = [01;32mYes[01;37m
+    AVX512-VPCLMULQDQ       = [01;32mYes[01;37m
+    AVX512-VAES             = [01;32mYes[01;37m
+  * AVX512-GFNI             = [01;32mYes[01;37m
+    AVX512-BF16             = [01;32mYes[01;37m
+    AVX512-VP2INTERSECT     = [01;32mYes[01;37m
+    AVX512-FP16             = [01;31mNo[01;37m
+
+APX + AVX10:
+    APX-F           = [01;31mNo[01;37m
+    AVX10           = [01;31mNo[01;37m
+    AVX10/128       = [01;31mNo[01;37m
+    AVX10/256       = [01;31mNo[01;37m
+    AVX10/512       = [01;31mNo[01;37m
+
+AMX:
+    AMX-TILE        = [01;31mNo[01;37m
+    AMX-INT8        = [01;31mNo[01;37m
+    AMX-BF16        = [01;31mNo[01;37m
+    AMX-FP16        = [01;31mNo[01;37m
+    AMX-COMPLEX     = [01;31mNo[01;37m
+
+
+Auto-Selecting: 24-ZN5 ~ Komari
+
+/usr/lib/y-cruncher/Binaries/24-ZN5 ~ Komari
+
+
+[01;33mLaunching y-cruncher...
+[22;32m================================================================
+
+[01;37mRunning from console...
+
+[01;31m
+Insufficient permissions to set thread priority. Please retry as root.
+[01;37m[01;31m
+Further messages for this warning will be suppressed.
+[01;37m
+Checking processor/OS features...
+
+Required Features:
+[01;36m    x64, ABM, BMI1, BMI2, ADX,
+    SSE, SSE2, SSE3, SSSE3, SSE4.1, SSE4.2,
+    AVX, FMA3, AVX2,
+    AVX512-(F/CD/VL/BW/DQ/IFMA/VBMI/VBMI2/GFNI)
+
+[01;37m
+
+Reading Hardware Topology...
+
+Logical Cores:
+    0-15
+
+Physical Cores:
+    0-7
+
+NUMA Node 0:
+    0-15
+
+Scheduling Group 0:
+    0-15
+
+
+[01;31m
+This process does not have "CAP_IPC_LOCK". Page locking will not be possible.
+Please run y-cruncher with elevation to enable page locking.
+
+[01;37m
+[01;37mConstant:   [01;32mPi[01;37m
+[01;37mAlgorithm:  [01;33mChudnovsky (1988)[01;37m
+
+[01;37mDecimal Digits:       [01;32m100,000,000[01;37m
+[01;37mHexadecimal Digits:   [22;32m83,048,203[01;37m[22;31m (Disabled)
+
+[01;37mComputation Mode:     [01;31mRam Only[01;37m
+Multi-Threading:      [01;36mPush Pool  ->  [01;33m16[01;33m / [01;33m?[01;37m[39;49m / [01;31m16[01;32m  (all cores)[01;37m
+
+[01;37mStart Time: [01;33mTue Dec  1 14:15:47 2026[01;37m
+
+
+Working Memory...  [01;33mmmap...                                                     [39;49m
+Working Memory...  [01;33mmmap()                                                      [39;49m
+Working Memory...  [01;33mCommitting...                                               [39;49m
+Working Memory...  [01;33mLocking...                                                  [39;49m
+Working Memory...  [01;33mScanning...                                                 [39;49m
+Working Memory...  [01;32m 468 MiB[01;33m  (spread: 100%/1)                                  [39;49m
+                                                                               
+[01;37mWorking Memory...  [01;32m 468 MiB[01;33m  (spread: 100%/1)[01;37m
+
+Twiddle Tables...  [01;33mmmap...                                                     [39;49m
+Twiddle Tables...  [01;33mmmap()                                                      [39;49m
+Twiddle Tables...  [01;33mCommitting...                                               [39;49m
+Twiddle Tables...  [01;33mLocking...                                                  [39;49m
+Twiddle Tables...  [01;33mScanning...                                                 [39;49m
+Twiddle Tables...  [01;32m11.2 MiB[01;33m  (spread: 100%/1)                                  [39;49m
+                                                                               
+[01;37mTwiddle Tables...  [01;32m11.2 MiB[01;33m  (spread: 100%/1)[01;37m
+
+Begin Computation:
+
+Series CommonP2B3...  7,051,378 terms  (Expansion Factor = 2.488)
+
+[01;37mSumming: [01;32m13% [01;35m( 5 )[01;31m E [01;33m( 13,363,651 )                                            [39;49m
+[01;37mSumming: [01;32m25% [01;35m( 3 )[01;31m E [01;33m( 25,842,592 )                                            [39;49m
+[01;37mSumming: [01;32m35% [01;35m( 2 )[01;31m E [01;33m( 35,994,460 )                                            [39;49m
+[01;37mSumming: [01;32m50% [01;35m( 1 )[01;31m E [01;33m( 50,235,077 )                                            [39;49m
+[01;37mSumming: [01;32m70% [01;35m( 0 )[01;31m E [01;33m( 70,379,349 )                                            [39;49m
+                                                                               
+[39;49mTime:    [01;36m1.159 seconds  ( 0.019 minutes )[01;37m
+Large Division...
+
+[01;37mIterating: [01;31m0[01;36m O1M [01;33m( 25,000,055 )                                                [39;49m
+                                                                               
+[39;49mTime:    [01;36m0.094 seconds  ( 0.002 minutes )[01;37m
+InvSqrt(10005)...
+
+[01;37mIterating: [01;36m O1M [01;33m( 50,000,090 )                                                 [39;49m
+                                                                               
+[39;49mTime:    [01;36m0.063 seconds  ( 0.001 minutes )[01;37m
+Large Multiply...
+
+                                                                               
+[39;49mTime:    [01;36m0.039 seconds  ( 0.001 minutes )[01;37m
+
+[01;32mPi:  [01;33m1.356 seconds  ( 0.023 minutes )[01;37m
+
+Processing Hexadecimal Digits:
+
+                                                                               
+[39;49mTime:    [01;36m0.001 seconds  ( 0.000 minutes )[01;37m
+Base Converting:
+
+                                                                               
+[39;49mTime:    [01;36m0.115 seconds  ( 0.002 minutes )[01;37m
+Writing Decimal Digits:
+
+                                                                               
+[39;49mTime:    [01;36m0.028 seconds  ( 0.000 minutes )[01;37m
+
+[01;37mStart Time: [01;33mTue Dec  1 14:15:47 2026[01;37m
+[01;37mEnd Time:   [01;33mTue Dec  1 14:15:49 2026[01;37m
+
+[01;32mTotal Computation Time:     [01;33m1.471 seconds  ( 0.025 minutes )[01;37m
+[01;32mStart-to-End Wall Time:     [01;33m1.563 seconds  ( 0.026 minutes )[01;37m
+[01;37m
+[01;37mCPU Utilization:        [01;33m 1340.21 %[01;37m  +  [01;35m  8.16 % kernel overhead
+[01;37mMulti-core Efficiency:  [01;33m   83.76 %[01;37m  +  [01;35m  0.51 % kernel overhead
+[01;37m
+Last Decimal Digits:  [01;32mPi[01;37m
+[01;33m9948682556 3967530560 3352869667 7734610718 4471868529 [01;37m :  [01;32m99,999,950
+[01;33m7572203175 2074898161 1683139375 1497058112 0187751592 [01;37m :  [01;32m100,000,000
+[01;37m
+Spot Check: [01;32mGood through 100,000,000
+[01;37m
+[22;36mProgram:              y-cruncher v0.8.7 Build 9547-icx
+Tuning Profile:       Linux/24-ZN5 ~ Komari => Komari (20241107)
+Processor(s):         AMD Ryzen 7 9700X 8-Core Processor 
+Topology:             16 threads / 8 cores / 1 socket / 1 NUMA node
+Usable Memory:        32,484,265,984 (30.3 GiB)
+Est. CPU Frequency:   5,553,422,904[22;36m Hz
+[01;37m
+[01;32mValidation File: [01;35mPi - 20261201-141549.txt
+[01;37m[39;49m
+[39;49m
+

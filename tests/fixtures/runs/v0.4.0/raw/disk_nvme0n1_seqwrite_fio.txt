@@ -1,0 +1,284 @@
+$ /usr/bin/fio --name=disk_nvme0n1_seqwrite --filename=/mnt/games/.hwbench-fio-4ci9p9mo/fio-testfile --rw=write --bs=1M --iodepth=16 --ioengine=libaio --direct=1 --size=17179869184 --runtime=90 --time_based --group_reporting --output-format=json --end_fsync=1
+# exit=0 timed_out=False
+{
+  "fio version" : "fio-3.42",
+  "timestamp" : 1796017951,
+  "timestamp_ms" : 1796017951754,
+  "time" : "Sun Nov 29 23:52:31 2026",
+  "jobs" : [
+    {
+      "jobname" : "disk_nvme0n1_seqwrite",
+      "groupid" : 0,
+      "job_start" : 1796017861610,
+      "error" : 0,
+      "eta" : 0,
+      "elapsed" : 91,
+      "job options" : {
+        "name" : "disk_nvme0n1_seqwrite",
+        "filename" : "/mnt/games/.hwbench-fio-4ci9p9mo/fio-testfile",
+        "rw" : "write",
+        "bs" : "1M",
+        "iodepth" : "16",
+        "ioengine" : "libaio",
+        "direct" : "1",
+        "size" : "17179869184",
+        "runtime" : "90",
+        "time_based" : "",
+        "group_reporting" : "",
+        "end_fsync" : "1"
+      },
+      "read" : {
+        "io_bytes" : 0,
+        "io_kbytes" : 0,
+        "bw_bytes" : 0,
+        "bw" : 0,
+        "iops" : 0.000000,
+        "runtime" : 0,
+        "total_ios" : 0,
+        "short_ios" : 0,
+        "drop_ios" : 0,
+        "slat_ns" : {
+          "min" : 0,
+          "max" : 0,
+          "mean" : 0.000000,
+          "stddev" : 0.000000,
+          "N" : 0
+        },
+        "clat_ns" : {
+          "min" : 0,
+          "max" : 0,
+          "mean" : 0.000000,
+          "stddev" : 0.000000,
+          "N" : 0
+        },
+        "lat_ns" : {
+          "min" : 0,
+          "max" : 0,
+          "mean" : 0.000000,
+          "stddev" : 0.000000,
+          "N" : 0
+        },
+        "bw_min" : 0,
+        "bw_max" : 0,
+        "bw_agg" : 0.000000,
+        "bw_mean" : 0.000000,
+        "bw_dev" : 0.000000,
+        "bw_samples" : 0,
+        "iops_min" : 0,
+        "iops_max" : 0,
+        "iops_mean" : 0.000000,
+        "iops_stddev" : 0.000000,
+        "iops_samples" : 0
+      },
+      "write" : {
+        "io_bytes" : 274184798208,
+        "io_kbytes" : 267758592,
+        "bw_bytes" : 3046193138,
+        "bw" : 2974797,
+        "iops" : 2905.076159,
+        "runtime" : 90009,
+        "total_ios" : 261483,
+        "short_ios" : 0,
+        "drop_ios" : 0,
+        "slat_ns" : {
+          "min" : 4840,
+          "max" : 5284133,
+          "mean" : 9181.491542,
+          "stddev" : 34750.449156,
+          "N" : 261483
+        },
+        "clat_ns" : {
+          "min" : 227451,
+          "max" : 13964660,
+          "mean" : 5497975.463778,
+          "stddev" : 1385144.770910,
+          "N" : 261483,
+          "percentile" : {
+            "1.000000" : 4882432,
+            "5.000000" : 4882432,
+            "10.000000" : 4882432,
+            "20.000000" : 4882432,
+            "30.000000" : 4947968,
+            "40.000000" : 4947968,
+            "50.000000" : 4947968,
+            "60.000000" : 5210112,
+            "70.000000" : 5275648,
+            "80.000000" : 5406720,
+            "90.000000" : 6062080,
+            "95.000000" : 10158080,
+            "99.000000" : 10551296,
+            "99.500000" : 10551296,
+            "99.900000" : 10813440,
+            "99.950000" : 11075584,
+            "99.990000" : 11862016
+          }
+        },
+        "lat_ns" : {
+          "min" : 274311,
+          "max" : 13974860,
+          "mean" : 5507156.955320,
+          "stddev" : 1384659.547967,
+          "N" : 261483
+        },
+        "bw_min" : 2845125,
+        "bw_max" : 3049472,
+        "bw_agg" : 100.000000,
+        "bw_mean" : 2975063.850000,
+        "bw_dev" : 34278.442517,
+        "bw_samples" : 180,
+        "iops_min" : 2778,
+        "iops_max" : 2978,
+        "iops_mean" : 2905.333333,
+        "iops_stddev" : 33.484425,
+        "iops_samples" : 180
+      },
+      "trim" : {
+        "io_bytes" : 0,
+        "io_kbytes" : 0,
+        "bw_bytes" : 0,
+        "bw" : 0,
+        "iops" : 0.000000,
+        "runtime" : 0,
+        "total_ios" : 0,
+        "short_ios" : 0,
+        "drop_ios" : 0,
+        "slat_ns" : {
+          "min" : 0,
+          "max" : 0,
+          "mean" : 0.000000,
+          "stddev" : 0.000000,
+          "N" : 0
+        },
+        "clat_ns" : {
+          "min" : 0,
+          "max" : 0,
+          "mean" : 0.000000,
+          "stddev" : 0.000000,
+          "N" : 0
+        },
+        "lat_ns" : {
+          "min" : 0,
+          "max" : 0,
+          "mean" : 0.000000,
+          "stddev" : 0.000000,
+          "N" : 0
+        },
+        "bw_min" : 0,
+        "bw_max" : 0,
+        "bw_agg" : 0.000000,
+        "bw_mean" : 0.000000,
+        "bw_dev" : 0.000000,
+        "bw_samples" : 0,
+        "iops_min" : 0,
+        "iops_max" : 0,
+        "iops_mean" : 0.000000,
+        "iops_stddev" : 0.000000,
+        "iops_samples" : 0
+      },
+      "sync" : {
+        "total_ios" : 0,
+        "lat_ns" : {
+          "min" : 0,
+          "max" : 0,
+          "mean" : 0.000000,
+          "stddev" : 0.000000,
+          "N" : 0
+        }
+      },
+      "job_runtime" : 90008,
+      "usr_cpu" : 0.663274,
+      "sys_cpu" : 1.959826,
+      "ctx" : 261291,
+      "majf" : 0,
+      "minf" : 10,
+      "iodepth_level" : {
+        "1" : 0.100000,
+        "2" : 0.100000,
+        "4" : 0.100000,
+        "8" : 0.100000,
+        "16" : 99.994263,
+        "32" : 0.000000,
+        ">=64" : 0.000000
+      },
+      "iodepth_submit" : {
+        "0" : 0.000000,
+        "4" : 100.000000,
+        "8" : 0.000000,
+        "16" : 0.000000,
+        "32" : 0.000000,
+        "64" : 0.000000,
+        ">=64" : 0.000000
+      },
+      "iodepth_complete" : {
+        "0" : 0.000000,
+        "4" : 99.999618,
+        "8" : 0.000000,
+        "16" : 0.100000,
+        "32" : 0.000000,
+        "64" : 0.000000,
+        ">=64" : 0.000000
+      },
+      "latency_ns" : {
+        "2" : 0.000000,
+        "4" : 0.000000,
+        "10" : 0.000000,
+        "20" : 0.000000,
+        "50" : 0.000000,
+        "100" : 0.000000,
+        "250" : 0.000000,
+        "500" : 0.000000,
+        "750" : 0.000000,
+        "1000" : 0.000000
+      },
+      "latency_us" : {
+        "2" : 0.000000,
+        "4" : 0.000000,
+        "10" : 0.000000,
+        "20" : 0.000000,
+        "50" : 0.000000,
+        "100" : 0.000000,
+        "250" : 0.010000,
+        "500" : 0.010000,
+        "750" : 0.010000,
+        "1000" : 0.010000
+      },
+      "latency_ms" : {
+        "2" : 0.012238,
+        "4" : 0.043215,
+        "10" : 92.711572,
+        "20" : 7.227621,
+        "50" : 0.000000,
+        "100" : 0.000000,
+        "250" : 0.000000,
+        "500" : 0.000000,
+        "750" : 0.000000,
+        "1000" : 0.000000,
+        "2000" : 0.000000,
+        ">=2000" : 0.000000
+      },
+      "latency_depth" : 16,
+      "latency_target" : 0,
+      "latency_target_ns" : 0,
+      "latency_percentile" : 100.000000,
+      "latency_window" : 0,
+      "latency_window_us" : 0
+    }
+  ],
+  "disk_util" : [
+    {
+      "name" : "nvme0n1",
+      "read_ios" : 0,
+      "write_ios" : 2089448,
+      "read_sectors" : 0,
+      "write_sectors" : 534886024,
+      "read_merges" : 0,
+      "write_merges" : 277,
+      "read_ticks" : 0,
+      "write_ticks" : 11176242,
+      "in_queue" : 11176280,
+      "util" : 99.899982
+    }
+  ]
+}
+
+

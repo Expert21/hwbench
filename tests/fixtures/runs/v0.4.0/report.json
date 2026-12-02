@@ -1,0 +1,8745 @@
+{
+ "meta": {
+  "tool": "hwbench",
+  "version": "0.4.0",
+  "hostname": "testhost",
+  "started": "2026-11-29 23:41:08",
+  "finished": "2026-11-30T00:26:53",
+  "status": "complete",
+  "quick": false,
+  "components": [
+   "cpu",
+   "disk",
+   "gpu",
+   "mem",
+   "net"
+  ],
+  "sudo": true,
+  "argv": [],
+  "run_dir": "/home/user/results/2026-11-29_234108",
+  "reanalysed": "2026-12-01T14:13:28",
+  "schema_version": 1,
+  "rules_version": 1
+ },
+ "verdict": "No hard throttling detected; 4 warnings to review; 1 tool disagreement (see Cross-checks)",
+ "findings": [
+  {
+   "component": "Memory",
+   "severity": "warning",
+   "title": "RAM is running below its rated speed",
+   "detail": "configured 4800 MT/s vs 6000 MT/s rated (from the part number '6000 Series'). Enable EXPO / XMP in the BIOS to run it at the rated speed.",
+   "phase": null,
+   "t": null,
+   "rule": "mem.below_rated_speed",
+   "confidence": "confirmed",
+   "evidence": {
+    "configured_mts": 4800.0,
+    "rated_mts": 6000.0,
+    "rated_source": "part number '6000 Series'"
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "warning",
+   "title": "GPU reached its hotspot temperature target",
+   "detail": "amdgpu_top during GPU compute (clpeak: Vulkan + OpenCL): TEMP_HOTSPOT 12% of samples; peak junction 90 \u00b0C (critical 110 \u00b0C); clock while flagged 2565 MHz vs 2457 MHz unflagged at similar load (+4.4%). Clocks did not drop while the flag was set, so no performance was lost. This is far from the critical limit. If the hotspot runs much hotter than the edge sensor in the sustained-load phase too, check case airflow / fan curve.",
+   "phase": "gpu_compute",
+   "t": null,
+   "rule": "gpu.vendor_thermal_flag",
+   "confidence": "confirmed",
+   "observation": "amdgpu_top reported TEMP_HOTSPOT; clock +4.4% while flagged",
+   "explanation": "the firmware's soft hotspot target, not throttling",
+   "evidence": {
+    "source": "amdgpu_top",
+    "flag_share_pct": 12.2,
+    "peak_junction_c": 90,
+    "critical_c": 110.0,
+    "near_critical": false,
+    "clock_flagged_mhz": 2565.0,
+    "clock_clear_mhz": 2456.91,
+    "clock_cost_pct": -4.4,
+    "cost_threshold_pct": 5
+   }
+  },
+  {
+   "component": "Storage",
+   "severity": "warning",
+   "title": "nvme1n1 write speed fell during sustained writes",
+   "detail": "3720 MB/s \u2192 1583 MB/s (57% drop). Temperature was fine, so this is most likely the SLC write cache filling up (normal for TLC/QLC drives), not throttling.",
+   "phase": "disk_nvme1n1_seqwrite",
+   "t": null,
+   "rule": "disk.write_drop",
+   "confidence": "probable",
+   "observation": "3720 MB/s \u2192 1583 MB/s (57% drop)",
+   "explanation": "the SLC write cache filled up",
+   "evidence": {
+    "fresh_mbs": 3720.2,
+    "soaked_mbs": 1583.1,
+    "drop_pct": 57.45,
+    "drop_threshold_pct": 30,
+    "peak_c": 53.9,
+    "warning_c": 81.85
+   },
+   "alternatives": [
+    "thermal: ruled out, peak 54 \u00b0C vs 82 \u00b0C",
+    "not confirmed by an SLC cache test (--slc-test)"
+   ]
+  },
+  {
+   "component": "Network",
+   "severity": "warning",
+   "title": "Network step failed: Latency emulation (tc netem on lo), 20 ms RTT",
+   "detail": "Evidence: could not add netem: sudo: a password is required. Steps that worked: Adapter enp14s0, Adapter wlp15s0 (Wi-Fi), TCP / queueing settings, Queueing discipline on enp14s0 (tc), Queueing discipline on wlp15s0 (tc), Gateway 192.0.2.3: ICMP echo, Gateway 192.0.2.3: ARP, Loopback TCP, 1 stream, Loopback TCP, 4 streams, Loopback UDP flood, Error / drop counters on enp14s0 (ip -s, ethtool -S), Error / drop counters on wlp15s0 (ip -s, ethtool -S), Kernel network counters (nstat). Likely meaning: A loopback test on this PC failed; it didn't involve the network itself.",
+   "phase": "net",
+   "t": null,
+   "rule": "net.step_netem",
+   "confidence": "probable",
+   "observation": "could not add netem: sudo: a password is required",
+   "explanation": "A loopback test on this PC failed; it didn't involve the network itself.",
+   "evidence": {
+    "step": "netem_20",
+    "worked": [
+     "Adapter enp14s0",
+     "Adapter wlp15s0 (Wi-Fi)",
+     "TCP / queueing settings",
+     "Queueing discipline on enp14s0 (tc)",
+     "Queueing discipline on wlp15s0 (tc)",
+     "Gateway 192.0.2.3: ICMP echo",
+     "Gateway 192.0.2.3: ARP",
+     "Loopback TCP, 1 stream",
+     "Loopback TCP, 4 streams",
+     "Loopback UDP flood",
+     "Error / drop counters on enp14s0 (ip -s, ethtool -S)",
+     "Error / drop counters on wlp15s0 (ip -s, ethtool -S)",
+     "Kernel network counters (nstat)"
+    ]
+   }
+  },
+  {
+   "component": "Cross-check",
+   "severity": "warning",
+   "title": "Tools disagree: Memory bandwidth",
+   "detail": "Trust STREAM-style (STREAM-style streams arrays much larger than the CPU caches (1221 MiB each), so it measures real DRAM traffic; reads and writes mixed). sysbench read bandwidth = 901.9 GB/s is 12x over the ceiling (4800 MT/s x 8 bytes x 2 channels = 76.8 GB/s theoretical peak). Quote the STREAM-style number for RAM bandwidth; sysbench memory is kept only for comparison.",
+   "phase": null,
+   "t": null,
+   "rule": "crosscheck.disagreement",
+   "confidence": "confirmed",
+   "observation": "Trust STREAM-style (STREAM-style streams arrays much larger than the CPU caches (1221 MiB each), so it measures real DRAM traffic; reads and writes mixed). sysbench read bandwidth = 901.9 GB/s is 12x over the ceiling (4800 MT/s x 8 bytes x 2 channels = 76.8 GB/s theoretical peak). Quote the STREAM-style number for RAM bandwidth; sysbench memory is kept only for comparison.",
+   "explanation": "two tools measured the same quantity and got different answers; one of them is off",
+   "evidence": {
+    "quantity": "Memory bandwidth",
+    "unit": "GB/s",
+    "sources": [
+     {
+      "tool": "STREAM-style",
+      "metric": "Triad",
+      "value": 38.62,
+      "rank": 1,
+      "trust": "STREAM-style streams arrays much larger than the CPU caches (1221 MiB each), so it measures real DRAM traffic; reads and writes mixed",
+      "phase": "mem",
+      "note": null,
+      "unit": "GB/s",
+      "impossible": false,
+      "reference": true
+     },
+     {
+      "tool": "STREAM-style",
+      "metric": "Copy",
+      "value": 34.33,
+      "rank": 2,
+      "trust": "STREAM-style streams arrays much larger than the CPU caches (1221 MiB each), so it measures real DRAM traffic; reads and writes mixed",
+      "phase": "mem",
+      "note": null,
+      "unit": "GB/s",
+      "impossible": false,
+      "vs_reference_pct": -11.1
+     },
+     {
+      "tool": "sysbench",
+      "metric": "write bandwidth",
+      "value": 79.77,
+      "rank": 5,
+      "trust": "sysbench memory (fixed 1 MiB block, before 0.4.1)",
+      "phase": "mem",
+      "note": "re-reads a small shared buffer, so it mostly measures CPU cache",
+      "unit": "GB/s",
+      "impossible": false,
+      "vs_reference_pct": 106.6
+     },
+     {
+      "tool": "sysbench",
+      "metric": "read bandwidth",
+      "value": 901.9,
+      "rank": 6,
+      "trust": "sysbench memory (fixed 1 MiB block, before 0.4.1)",
+      "phase": "mem",
+      "note": "11.7x the 76.8 GB/s ceiling - not physically possible for this hardware; re-reads a small shared buffer, so it mostly measures CPU cache",
+      "unit": "GB/s",
+      "impossible": true,
+      "vs_reference_pct": 2235.3
+     }
+    ],
+    "reference": "STREAM-style",
+    "spread_pct": 2235.3,
+    "threshold_pct": 35,
+    "ceiling": {
+     "value": 76.8,
+     "assumed": false,
+     "why": "4800 MT/s x 8 bytes x 2 channels = 76.8 GB/s theoretical peak"
+    }
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "info",
+   "title": "GPU reported power / current limiting",
+   "detail": "amdgpu_top during GPU graphics: PPT0 67% of samples, PPT1 59% of samples. PPT/TDC/EDC/power-cap flags mean the card is using its full power budget - normal under heavy load, not overheating.",
+   "phase": "gpu_graphics",
+   "t": null,
+   "rule": "gpu.vendor_power_flag",
+   "confidence": "confirmed",
+   "observation": "amdgpu_top reported PPT0, PPT1",
+   "explanation": "the card is using its full power budget",
+   "evidence": {
+    "source": "amdgpu_top",
+    "flags": [
+     "PPT0",
+     "PPT1"
+    ]
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "info",
+   "title": "GPU reported power / current limiting",
+   "detail": "amdgpu_top during GPU compute (clpeak: Vulkan + OpenCL): PPT0 59% of samples, PPT1 10% of samples, TDC_GFX 5% of samples. PPT/TDC/EDC/power-cap flags mean the card is using its full power budget - normal under heavy load, not overheating.",
+   "phase": "gpu_compute",
+   "t": null,
+   "rule": "gpu.vendor_power_flag",
+   "confidence": "confirmed",
+   "observation": "amdgpu_top reported PPT0, PPT1, TDC_GFX",
+   "explanation": "the card is using its full power budget",
+   "evidence": {
+    "source": "amdgpu_top",
+    "flags": [
+     "PPT0",
+     "PPT1",
+     "TDC_GFX"
+    ]
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "info",
+   "title": "GPU reported power / current limiting",
+   "detail": "amdgpu_top during GPU sustained load (300 s): PPT0 100% of samples, PPT1 1% of samples. PPT/TDC/EDC/power-cap flags mean the card is using its full power budget - normal under heavy load, not overheating.",
+   "phase": "gpu_sustained",
+   "t": null,
+   "rule": "gpu.vendor_power_flag",
+   "confidence": "confirmed",
+   "observation": "amdgpu_top reported PPT0, PPT1",
+   "explanation": "the card is using its full power budget",
+   "evidence": {
+    "source": "amdgpu_top",
+    "flags": [
+     "PPT0",
+     "PPT1"
+    ]
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "info",
+   "title": "GPU is running at its power limit",
+   "detail": "median 211 W vs 212 W cap. Clocks are set by the power budget; this is normal behaviour, not a fault.",
+   "phase": "gpu_sustained",
+   "t": null,
+   "rule": "gpu.at_power_cap",
+   "confidence": "confirmed",
+   "evidence": {
+    "power_w_median": 211.0,
+    "power_cap_w": 212.0
+   }
+  },
+  {
+   "component": "Storage",
+   "severity": "info",
+   "title": "nvme1n1 was tested through LUKS/dm-crypt encryption + btrfs (compress=zstd:3)",
+   "detail": "These numbers include the encryption / copy-on-write / checksum / compression work, which mostly lowers write speed and random-write IOPS. They show what you really get from this mount, not the drive's raw spec. nvme0n1 was tested on plain ext4, so don't compare the drives head to head.",
+   "phase": null,
+   "t": null,
+   "rule": "storage.was_tested_through_encryption_btrfs",
+   "confidence": "probable"
+  },
+  {
+   "component": "Network",
+   "severity": "info",
+   "title": "enp14s0 runs at 1000 Mbit/s; the adapter supports 2500 Mbit/s",
+   "detail": "The other end (router/switch port) advertises at most 1000 Mbit/s, so 1000 Mbit/s is the best both ends support. A faster switch/router port would be needed for more.",
+   "phase": "net_local",
+   "t": null,
+   "rule": "network.runs_at_the_adapter_supports",
+   "confidence": "probable"
+  },
+  {
+   "component": "Network",
+   "severity": "info",
+   "title": "Energy-Efficient Ethernet is active on enp14s0",
+   "detail": "EEE saves power by idling the link; on some adapters it adds small latency spikes. Only worth disabling (ethtool --set-eee) if you see jitter.",
+   "phase": "net_local",
+   "t": null,
+   "rule": "network.ethernet_is_active_on",
+   "confidence": "probable"
+  },
+  {
+   "component": "Network",
+   "severity": "info",
+   "title": "Traffic uses enp14s0; 1 backup route(s) exist",
+   "detail": "Default route via enp14s0 wins on metric. Also configured: wlp15s0 (metric 600). Those connections are up but only carry traffic if the main one fails.",
+   "phase": "net_local",
+   "t": null,
+   "rule": "network.traffic_uses_backup_exist",
+   "confidence": "probable"
+  },
+  {
+   "component": "Network",
+   "severity": "info",
+   "title": "Estimate: TCP buffers may cap one connection below your link beyond ~50 ms",
+   "detail": "tcp_wmem max = 4.0 MiB allows at most ~671 Mbit/s at 50 ms, vs 941 Mbit/s usable on your link. Not measured this run (the latency emulation test didn't run - see Network test steps); nearby servers (<10 ms) are unaffected.",
+   "phase": "net_local",
+   "t": null,
+   "rule": "net.tcp_window_estimate",
+   "confidence": "possible",
+   "explanation": "inferred from sysctl buffer sizes, not measured",
+   "evidence": {
+    "rtt_ms": 50,
+    "limit_mbps": 671,
+    "link_tcp_max_mbps": 941
+   }
+  },
+  {
+   "component": "CPU",
+   "severity": "ok",
+   "title": "CPU clocks held steady under sustained load",
+   "detail": "all-core clock 4994 MHz fresh \u2192 5004 MHz heat-soaked (-0.2%), peak 57 \u00b0C (limit 95 \u00b0C).",
+   "phase": "cpu_sustained",
+   "t": null,
+   "rule": "cpu.sustained_clock_drop",
+   "confidence": "confirmed",
+   "observation": "all-core clock 4994 MHz fresh \u2192 5004 MHz heat-soaked (-0.2%)",
+   "evidence": {
+    "fresh_mhz": 4993.5,
+    "soaked_mhz": 5004.0,
+    "drop_pct": -0.21,
+    "drop_threshold_pct": 7,
+    "peak_c": 57.2,
+    "limit_c": 95.0,
+    "pkg_w_median": 87.98,
+    "pkg_w_flat": true,
+    "throughput_change_pct": 0.08
+   }
+  },
+  {
+   "component": "GPU",
+   "severity": "ok",
+   "title": "GPU clocks held steady under sustained load",
+   "detail": "core clock 1814 MHz fresh \u2192 1810 MHz heat-soaked (+0.2%), peak junction 79 \u00b0C.",
+   "phase": "gpu_sustained",
+   "t": null,
+   "rule": "gpu.sustained_clock_drop",
+   "confidence": "confirmed",
+   "observation": "core clock 1814 MHz fresh \u2192 1810 MHz heat-soaked (+0.2%)",
+   "evidence": {
+    "fresh_mhz": 1814.0,
+    "soaked_mhz": 1810.0,
+    "drop_pct": 0.22,
+    "drop_threshold_pct": 10,
+    "peak_c": 79.0,
+    "critical_c": 110.0,
+    "power_w_median": 211.0,
+    "power_cap_w": 212.0
+   }
+  },
+  {
+   "component": "Network",
+   "severity": "ok",
+   "title": "LAN to router is healthy",
+   "detail": "avg 0.64 ms, max 0.88 ms, jitter 0.08 ms, 0% loss.",
+   "phase": "net_local",
+   "t": null,
+   "rule": "network.lan_to_router_is_healthy",
+   "confidence": "probable"
+  },
+  {
+   "component": "Network",
+   "severity": "ok",
+   "title": "Kernel network stack is not a bottleneck",
+   "detail": "loopback TCP 511.9 Gbit/s vs 941 Mbit/s usable on the link (544x headroom).",
+   "phase": "net_local",
+   "t": null,
+   "rule": "network.kernel_network_stack_is_not",
+   "confidence": "probable"
+  }
+ ],
+ "specs": {
+  "system": {
+   "hostname": "testhost",
+   "kernel": "7.2.15-4-omarchy",
+   "distro": "Omarchy",
+   "python": "3.14.8",
+   "board": "Micro-Star International Co., Ltd. B650 GAMING PLUS WIFI (MS-7E26)",
+   "bios": "American Megatrends International, LLC. 1.O2 07/06/2026",
+   "uptime_s": 187905.09,
+   "session": "wayland"
+  },
+  "cpu": {
+   "model": "AMD Ryzen 7 9700X 8-Core Processor",
+   "vendor": "AuthenticAMD",
+   "architecture": "x86_64",
+   "cores": 8,
+   "threads": 16,
+   "sockets": 1,
+   "max_mhz": 5582.3008,
+   "min_mhz": 605.31,
+   "cache_l1d": "384 KiB (8 instances)",
+   "cache_l1i": "256 KiB (8 instances)",
+   "cache_l2": "8 MiB (8 instances)",
+   "cache_l3": "32 MiB (1 instance)",
+   "isa_highlights": [
+    "avx2",
+    "avx512f",
+    "avx512_bf16",
+    "avx_vnni",
+    "sha_ni",
+    "aes"
+   ],
+   "virtualization": "AMD-V",
+   "scaling_driver": "amd-pstate-epp",
+   "governor": "performance",
+   "epp": "performance",
+   "boost_enabled": true,
+   "frequency_caps": [],
+   "hw_max_mhz": 5582,
+   "amd_pstate_max_mhz": 5582
+  },
+  "memory": {
+   "total_bytes": 32484257792,
+   "available_bytes": 22931329024,
+   "swap_bytes": 64973737984,
+   "dimms": [
+    {
+     "Locator": "DIMMA2",
+     "Size": "16 GiB",
+     "Type": "DDR5",
+     "Speed": "4800 MT/s",
+     "Configured Memory Speed": "4800 MT/s",
+     "Manufacturer": "Patriot",
+     "Part Number": "6000 Series",
+     "Rank": "2"
+    },
+    {
+     "Locator": "DIMMB2",
+     "Size": "16 GiB",
+     "Type": "DDR5",
+     "Speed": "4800 MT/s",
+     "Configured Memory Speed": "4800 MT/s",
+     "Manufacturer": "Patriot",
+     "Part Number": "6000 Series",
+     "Rank": "2"
+    }
+   ],
+   "configured_mts": 4800.0,
+   "channels": 2,
+   "theoretical_gbs": 76.8,
+   "rated_mts": 6000.0,
+   "rated_source": "part number '6000 Series'",
+   "channels_source": "DIMM slot names"
+  },
+  "gpu": {
+   "gpus": [
+    {
+     "card": "card0",
+     "pci": "0000:13:00.0",
+     "vendor": "AMD",
+     "primary": false,
+     "role": "gpu1",
+     "kind": "integrated",
+     "kind_reason": "no dedicated VRAM chips; its memory is reserved from system RAM",
+     "name": "AMD Radeon Graphics",
+     "lspci_name": "Advanced Micro Devices, Inc. [AMD/ATI] Granite Ridge [Radeon 610M]",
+     "driver": "amdgpu",
+     "vram_total_bytes": 536870912,
+     "vram_used_bytes": 16613376,
+     "pcie": {
+      "port": "0000:13:00.0",
+      "cur_speed": "16.0 GT/s PCIe",
+      "max_speed": "16.0 GT/s PCIe",
+      "cur_width": 16,
+      "max_width": 16,
+      "cur_gts": 16.0,
+      "max_gts": 16.0,
+      "path": "/sys/devices/pci0000:00/0000:00:08.1/0000:13:00.0"
+     },
+     "power_cap_w": null,
+     "power_cap_max_w": null,
+     "max_sclk_mhz": 2200,
+     "max_mclk_mhz": 2400,
+     "perf_level": "auto"
+    },
+    {
+     "card": "card1",
+     "pci": "0000:03:00.0",
+     "vendor": "AMD",
+     "primary": true,
+     "role": "gpu0",
+     "kind": "discrete",
+     "kind_reason": "has its own VRAM chips",
+     "name": "AMD Radeon RX 7800 XT",
+     "lspci_name": "Advanced Micro Devices, Inc. [AMD/ATI] Navi 32 [Radeon RX 7700 XT / 7800 XT]",
+     "driver": "amdgpu",
+     "vram_total_bytes": 17163091968,
+     "vram_used_bytes": 1149743104,
+     "pcie": {
+      "port": "0000:01:00.0",
+      "cur_speed": "16.0 GT/s PCIe",
+      "max_speed": "16.0 GT/s PCIe",
+      "cur_width": 16,
+      "max_width": 16,
+      "cur_gts": 16.0,
+      "max_gts": 16.0,
+      "path": "/sys/devices/pci0000:00/0000:00:01.1/0000:01:00.0"
+     },
+     "power_cap_w": 212.0,
+     "power_cap_max_w": 244.0,
+     "max_sclk_mhz": 2124,
+     "max_mclk_mhz": 1218,
+     "perf_level": "auto"
+    }
+   ],
+   "vulkan": {
+    "devices": [
+     {
+      "apiVersion": "1.4.354",
+      "deviceType": "PHYSICAL_DEVICE_TYPE_DISCRETE_GPU",
+      "deviceName": "AMD Radeon RX 7800 XT (RADV NAVI32)",
+      "driverName": "radv",
+      "driverInfo": "Mesa 26.2.5-arch1.1"
+     },
+     {
+      "apiVersion": "1.4.354",
+      "deviceType": "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU",
+      "deviceName": "AMD Ryzen 7 9700X 8-Core Processor (RADV RAPHAEL_MENDOCINO)",
+      "driverName": "radv",
+      "driverInfo": "Mesa 26.2.5-arch1.1"
+     }
+    ],
+    "primary_features": {
+     "index": 0,
+     "mesh_shader": true,
+     "ray_query": true,
+     "ray_tracing_pipeline": true,
+     "extension_count": 246
+    }
+   },
+   "egl": [
+    "GBM platform:",
+    "EGL version string: 1.5",
+    "OpenGL core profile renderer: AMD Ryzen 7 9700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL compatibility profile renderer: AMD Ryzen 7 9700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL ES profile renderer: AMD Ryzen 7 9700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "Wayland platform:",
+    "EGL version string: 1.5",
+    "OpenGL core profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL compatibility profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL ES profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "X11 platform:",
+    "EGL version string: 1.5",
+    "OpenGL core profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL compatibility profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "OpenGL ES profile renderer: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    "Surfaceless platform:"
+   ],
+   "opencl": [
+    "Platform #0: rusticl",
+    " +-- Device #0: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)",
+    " `-- Device #1: AMD Ryzen 7 9700X 8-Core Processor (radeonsi, raphael_mendocino, ACO, DRM 3.64, 7.2.15-4-omarchy)"
+   ]
+  },
+  "storage": {
+   "disks": [
+    {
+     "name": "nvme1n1",
+     "model": "Samsung SSD 990 PRO 1TB",
+     "size": 1000204886016,
+     "rota": false,
+     "tran": "nvme",
+     "type": "disk"
+    },
+    {
+     "name": "nvme0n1",
+     "model": "KINGSTON SNV2S2000G",
+     "size": 2000398934016,
+     "rota": false,
+     "tran": "nvme",
+     "type": "disk"
+    }
+   ],
+   "nvme": [
+    {
+     "ctrl": "nvme0",
+     "namespaces": [
+      "nvme0n1"
+     ],
+     "model": "KINGSTON SNV2S2000G",
+     "firmware": "ELFK1N.1"
+    },
+    {
+     "ctrl": "nvme1",
+     "namespaces": [
+      "nvme1n1"
+     ],
+     "model": "Samsung SSD 990 PRO 1TB",
+     "firmware": "8B2QJXD7"
+    }
+   ],
+   "health": {
+    "nvme1n1": {
+     "passed": true,
+     "temperature_c": 30,
+     "power_on_hours": 818,
+     "percentage_used": 0,
+     "data_written_tb": 5.0,
+     "media_errors": 0,
+     "warning_temp_c": null,
+     "warning_temp_time_min": 0,
+     "critical_temp_time_min": 0
+    },
+    "nvme0n1": {
+     "passed": true,
+     "temperature_c": 32,
+     "power_on_hours": 16361,
+     "percentage_used": 3,
+     "data_written_tb": 118.86,
+     "media_errors": 0,
+     "warning_temp_c": null,
+     "warning_temp_time_min": 0,
+     "critical_temp_time_min": 0
+    }
+   }
+  },
+  "network": [
+   {
+    "name": "enp14s0",
+    "wireless": false,
+    "state": "up",
+    "driver": "r8169",
+    "pci": "0000:0e:00.0",
+    "model": "Realtek Semiconductor Co., Ltd. RTL8125 2.5GbE Controller (rev 05)",
+    "speed_mbps": 1000
+   },
+   {
+    "name": "wlp15s0",
+    "wireless": true,
+    "state": "up",
+    "driver": "mt7921e",
+    "pci": "0000:0f:00.0",
+    "model": "MEDIATEK Corp. MT7922 802.11ax PCI Express Wireless Network Adapter",
+    "speed_mbps": null
+   }
+  ]
+ },
+ "tools": [
+  {
+   "tool": "lscpu",
+   "pool": "required",
+   "component": "specs",
+   "purpose": "CPU inventory",
+   "package": "util-linux",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/lscpu",
+   "version": "util-linux 2.42.4-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "lspci",
+   "pool": "required",
+   "component": "specs",
+   "purpose": "PCI / GPU inventory",
+   "package": "pciutils",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/lspci",
+   "version": "pciutils 3.15.0-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "sysbench",
+   "pool": "required",
+   "component": "cpu",
+   "purpose": "CPU single/multi-thread score + RAM bandwidth",
+   "package": "sysbench",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/sysbench",
+   "version": "sysbench 1.0.20-2",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "stress-ng",
+   "pool": "required",
+   "component": "cpu",
+   "purpose": "sustained CPU load for the thermal throttle test",
+   "package": "stress-ng",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/stress-ng",
+   "version": "stress-ng 0.22.01-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "fio",
+   "pool": "required",
+   "component": "disk",
+   "purpose": "storage throughput & IOPS",
+   "package": "fio",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/fio",
+   "version": "fio 3.42-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "vkmark",
+   "pool": "required",
+   "component": "gpu",
+   "purpose": "Vulkan GPU benchmark (works on AMD / NVIDIA / Intel)",
+   "package": "vkmark",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/vkmark",
+   "version": "vkmark 1:2025.01-2",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "iproute2",
+   "pool": "required",
+   "component": "net",
+   "purpose": "ip / ss / nstat / tc: routes, sockets, kernel network counters, queueing disciplines",
+   "package": "iproute2",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/ss",
+   "version": "iproute2 7.3.0-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "7zip",
+   "pool": "optional",
+   "component": "cpu",
+   "purpose": "second CPU score (7-Zip MIPS)",
+   "package": "7zip",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/7z",
+   "version": "7zip 26.04-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "y-cruncher",
+   "pool": "optional",
+   "component": "cpu",
+   "purpose": "pi computation benchmark (CPU + memory)",
+   "package": null,
+   "source": "aur",
+   "status": "found",
+   "path": "/usr/bin/y-cruncher",
+   "version": "y-cruncher 0.8.7.9547-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "gcc",
+   "pool": "optional",
+   "component": "mem",
+   "purpose": "compiles the bundled STREAM-style memory bandwidth test",
+   "package": "gcc",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/gcc",
+   "version": "gcc 16.2.1+r23+gd564253eb6c8-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "glmark2",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "OpenGL GPU score",
+   "package": "glmark2",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/glmark2-wayland",
+   "version": "glmark2 2023.01-2",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "clinfo",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "detects an OpenCL runtime for clpeak",
+   "package": "clinfo",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/clinfo",
+   "version": "clinfo 3.0.25.02.14-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "clpeak",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "GPU compute GFLOPS / bandwidth",
+   "package": "clpeak",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/clpeak",
+   "version": "clpeak 3.0.1-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "opencl-mesa",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "OpenCL runtime (Mesa rusticl) so clpeak can run on AMD / Intel GPUs",
+   "package": "opencl-mesa",
+   "source": "repo",
+   "status": "found",
+   "path": "/etc/OpenCL/vendors/rusticl.icd",
+   "version": "opencl-mesa 1:26.2.5-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "furmark",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "FurMark 2 GPU stress (best sustained heat load)",
+   "package": null,
+   "source": "aur",
+   "status": "found",
+   "path": "/usr/bin/furmark",
+   "version": "furmark 2.11.0.4-2",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "gravitymark",
+   "pool": "optional",
+   "component": "gpu",
+   "purpose": "cross-platform GPU score",
+   "package": null,
+   "source": "aur",
+   "status": "found",
+   "path": "/opt/gravitymark/bin/GravityMark.x64",
+   "version": "gravitymark 1.89-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "iperf3",
+   "pool": "optional",
+   "component": "net",
+   "purpose": "TCP/UDP throughput: loopback stack test always, a real server with --iperf HOST",
+   "package": "iperf3",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/iperf3",
+   "version": "iperf3 3.22-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "ethtool",
+   "pool": "optional",
+   "component": "net",
+   "purpose": "NIC link modes, driver/firmware, error counters, offloads, ring buffers, self-test",
+   "package": "ethtool",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/ethtool",
+   "version": "ethtool 1:7.2-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "turbostat",
+   "pool": "optional",
+   "component": "cpu",
+   "purpose": "CPU package power / busy MHz (needs root)",
+   "package": "turbostat",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/turbostat",
+   "version": "turbostat 7.2.11-1",
+   "needs_root": true,
+   "note": ""
+  },
+  {
+   "tool": "smartctl",
+   "pool": "optional",
+   "component": "specs",
+   "purpose": "drive health / wear (needs root)",
+   "package": "smartmontools",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/smartctl",
+   "version": "smartmontools 7.5-2",
+   "needs_root": true,
+   "note": ""
+  },
+  {
+   "tool": "dmidecode",
+   "pool": "optional",
+   "component": "specs",
+   "purpose": "RAM stick speed / part numbers (needs root)",
+   "package": "dmidecode",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/dmidecode",
+   "version": "dmidecode 3.7-1",
+   "needs_root": true,
+   "note": ""
+  },
+  {
+   "tool": "vulkaninfo",
+   "pool": "optional",
+   "component": "specs",
+   "purpose": "Vulkan driver info",
+   "package": "vulkan-tools",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/vulkaninfo",
+   "version": "vulkan-tools 1.4.363.0-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "eglinfo",
+   "pool": "optional",
+   "component": "specs",
+   "purpose": "OpenGL/EGL driver info (Wayland)",
+   "package": "mesa-utils",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/eglinfo",
+   "version": "mesa-utils 9.0.0-7",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "nvidia-smi",
+   "pool": "hardware-specific",
+   "component": "gpu",
+   "purpose": "NVIDIA clocks / power / throttle reasons",
+   "package": "nvidia-utils",
+   "source": "repo",
+   "status": "no-hardware",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "no NVIDIA GPU detected"
+  },
+  {
+   "tool": "amdgpu_top",
+   "pool": "hardware-specific",
+   "component": "gpu",
+   "purpose": "AMD GPU metrics incl. throttle status",
+   "package": "amdgpu_top",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/amdgpu_top",
+   "version": "amdgpu_top 0.11.5-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "intel_gpu_top",
+   "pool": "hardware-specific",
+   "component": "gpu",
+   "purpose": "Intel GPU engine / frequency metrics",
+   "package": "intel-gpu-tools",
+   "source": "repo",
+   "status": "no-hardware",
+   "path": null,
+   "version": null,
+   "needs_root": false,
+   "note": "no Intel GPU detected"
+  },
+  {
+   "tool": "nvme-cli",
+   "pool": "hardware-specific",
+   "component": "disk",
+   "purpose": "NVMe SMART log & temperature thresholds",
+   "package": "nvme-cli",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/nvme",
+   "version": "nvme-cli 3.1-1",
+   "needs_root": false,
+   "note": ""
+  },
+  {
+   "tool": "iw",
+   "pool": "hardware-specific",
+   "component": "net",
+   "purpose": "Wi-Fi signal, bitrate and frequency",
+   "package": "iw",
+   "source": "repo",
+   "status": "found",
+   "path": "/usr/bin/iw",
+   "version": "iw 6.17-1",
+   "needs_root": false,
+   "note": ""
+  }
+ ],
+ "installed_this_run": [
+  "ethtool"
+ ],
+ "thresholds": {
+  "cpu_tjmax": 95.0,
+  "cpu_tjmax_source": "default",
+  "cpu_freq_source": "cpuinfo_avg_freq",
+  "cpu_power_source": null,
+  "gpu0_edge_crit": 100.0,
+  "gpu0_edge_emergency": 105.0,
+  "gpu0_junction_crit": 110.0,
+  "gpu0_junction_emergency": 115.0,
+  "gpu0_mem_crit": 108.0,
+  "gpu0_mem_emergency": 113.0,
+  "gpu0_power_cap_w": 212.0,
+  "gpu0_pcie_max_gts": 16.0,
+  "gpu0_pcie_max_width": 16,
+  "gpu_names": {
+   "gpu0": {
+    "card": "card1",
+    "name": "AMD Radeon RX 7800 XT",
+    "kind": "discrete",
+    "display": "AMD Radeon RX 7800 XT (graphics card)",
+    "primary": true
+   },
+   "gpu1": {
+    "card": "card0",
+    "name": "AMD Radeon Graphics",
+    "kind": "integrated",
+    "display": "AMD Radeon Graphics (integrated)",
+    "primary": false
+   }
+  },
+  "nvme0n1_temp_max": 76.85,
+  "nvme0n1_temp_crit": 78.85,
+  "nvme1n1_temp_max": 81.85,
+  "nvme1n1_temp_crit": 84.85
+ },
+ "phases": [
+  {
+   "name": "idle",
+   "component": "system",
+   "title": "Idle baseline",
+   "status": "ok",
+   "t_start": 2.01,
+   "t_end": 62.02,
+   "results": [
+    {
+     "metric": "CPU temp (avg)",
+     "value": 37.987,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "GPU hotspot (avg)",
+     "value": 36.25,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "GPU edge (avg)",
+     "value": 29.967,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU clock (avg)",
+     "value": 2206.7,
+     "unit": "MHz",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU load (avg)",
+     "value": 0.307,
+     "unit": "%",
+     "tool": "sensors",
+     "better": "info"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "no_results_expected": true
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "cpu_single",
+   "component": "cpu",
+   "title": "CPU single-thread",
+   "status": "ok",
+   "t_start": 62.02,
+   "t_end": 107.93,
+   "results": [
+    {
+     "metric": "events/s (1 thread)",
+     "value": 2453.85,
+     "unit": "events/s",
+     "tool": "sysbench",
+     "better": "higher"
+    },
+    {
+     "metric": "total rating",
+     "value": 11572.0,
+     "unit": "MIPS",
+     "tool": "7zip",
+     "better": "higher"
+    },
+    {
+     "metric": "pi 25m time",
+     "value": 1.371,
+     "unit": "s",
+     "tool": "y-cruncher",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {},
+   "failed_tools": []
+  },
+  {
+   "name": "cpu_multi",
+   "component": "cpu",
+   "title": "CPU multi-thread (16 threads)",
+   "status": "ok",
+   "t_start": 107.93,
+   "t_end": 176.02,
+   "results": [
+    {
+     "metric": "events/s (16 threads)",
+     "value": 20063.73,
+     "unit": "events/s",
+     "tool": "sysbench",
+     "better": "higher"
+    },
+    {
+     "metric": "scaling vs 1 thread",
+     "value": 8.176,
+     "unit": "x",
+     "tool": "sysbench",
+     "better": "higher"
+    },
+    {
+     "metric": "scaling efficiency per core",
+     "value": 102.205,
+     "unit": "%",
+     "tool": "sysbench",
+     "better": "info",
+     "why": "8.18x over 8 physical cores"
+    },
+    {
+     "metric": "SMT uplift",
+     "value": 2.205,
+     "unit": "%",
+     "tool": "sysbench",
+     "better": "info",
+     "why": "extra throughput from 8 SMT threads beyond one thread per core"
+    },
+    {
+     "metric": "total rating",
+     "value": 119430.0,
+     "unit": "MIPS",
+     "tool": "7zip",
+     "better": "higher"
+    },
+    {
+     "metric": "pi 1b time",
+     "value": 21.265,
+     "unit": "s",
+     "tool": "y-cruncher",
+     "better": "lower"
+    },
+    {
+     "metric": "multi-core efficiency",
+     "value": 92.21,
+     "unit": "%",
+     "tool": "y-cruncher",
+     "better": "info"
+    },
+    {
+     "metric": "package power avg",
+     "value": 86.205,
+     "unit": "W",
+     "tool": "turbostat",
+     "better": "info"
+    },
+    {
+     "metric": "package power max",
+     "value": 88.13,
+     "unit": "W",
+     "tool": "turbostat",
+     "better": "info"
+    },
+    {
+     "metric": "busy clock avg",
+     "value": 5074.567,
+     "unit": "MHz",
+     "tool": "turbostat",
+     "better": "info"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "turbostat_raw": "/home/user/Work/sysbench-suite/results/2026-11-29_234108/raw/cpu_multi_turbostat.txt",
+    "pkg_watts": [
+     88.0,
+     87.98,
+     87.98,
+     88.07,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     88.07,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     88.07,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     88.08,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     88.07,
+     87.98,
+     86.51,
+     40.38,
+     75.74,
+     87.7,
+     87.96,
+     87.75,
+     87.95,
+     88.04,
+     83.76,
+     87.69,
+     87.96,
+     86.8,
+     87.52,
+     87.95,
+     87.51,
+     87.95,
+     66.43,
+     84.05,
+     88.0,
+     87.95,
+     88.02,
+     88.08,
+     87.85,
+     88.13,
+     87.94,
+     87.92,
+     87.92,
+     87.94,
+     87.96,
+     87.97,
+     87.93,
+     87.93,
+     88.08,
+     87.83,
+     86.74,
+     87.81,
+     87.74,
+     87.86,
+     62.79
+    ]
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "cpu_sustained",
+   "component": "cpu",
+   "title": "CPU sustained load (300 s, stress-ng)",
+   "status": "ok",
+   "t_start": 176.02,
+   "t_end": 475.38,
+   "results": [
+    {
+     "metric": "bogo-ops/s (first 10 s)",
+     "value": 12718.809,
+     "unit": "ops/s",
+     "tool": "stress-ng",
+     "better": "higher"
+    },
+    {
+     "metric": "bogo-ops/s (last 10 s)",
+     "value": 12728.534,
+     "unit": "ops/s",
+     "tool": "stress-ng",
+     "better": "higher"
+    },
+    {
+     "metric": "bogo-ops/s (average)",
+     "value": 12700.999,
+     "unit": "ops/s",
+     "tool": "stress-ng",
+     "better": "higher"
+    },
+    {
+     "metric": "throughput change",
+     "value": 0.076,
+     "unit": "%",
+     "tool": "stress-ng",
+     "better": "info"
+    },
+    {
+     "metric": "package power avg",
+     "value": 87.984,
+     "unit": "W",
+     "tool": "turbostat",
+     "better": "info"
+    },
+    {
+     "metric": "package power max",
+     "value": 88.13,
+     "unit": "W",
+     "tool": "turbostat",
+     "better": "info"
+    },
+    {
+     "metric": "busy clock avg",
+     "value": 4996.716,
+     "unit": "MHz",
+     "tool": "turbostat",
+     "better": "info"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "chunks": [
+     {
+      "t": 186.03,
+      "rate": 12718.809421,
+      "secs": 10
+     },
+     {
+      "t": 196.04,
+      "rate": 12703.276251,
+      "secs": 10
+     },
+     {
+      "t": 206.05,
+      "rate": 12701.709256,
+      "secs": 10
+     },
+     {
+      "t": 216.07,
+      "rate": 12696.929298,
+      "secs": 10
+     },
+     {
+      "t": 226.08,
+      "rate": 12698.369052,
+      "secs": 10
+     },
+     {
+      "t": 236.09,
+      "rate": 12707.769081,
+      "secs": 10
+     },
+     {
+      "t": 246.1,
+      "rate": 12699.052456,
+      "secs": 10
+     },
+     {
+      "t": 256.11,
+      "rate": 12705.696122,
+      "secs": 10
+     },
+     {
+      "t": 266.13,
+      "rate": 12691.450219,
+      "secs": 10
+     },
+     {
+      "t": 276.14,
+      "rate": 12689.821618,
+      "secs": 10
+     },
+     {
+      "t": 286.15,
+      "rate": 12682.348693,
+      "secs": 10
+     },
+     {
+      "t": 296.16,
+      "rate": 12691.787359,
+      "secs": 10
+     },
+     {
+      "t": 306.18,
+      "rate": 12711.605774,
+      "secs": 10
+     },
+     {
+      "t": 316.19,
+      "rate": 12725.380084,
+      "secs": 10
+     },
+     {
+      "t": 326.2,
+      "rate": 12713.461333,
+      "secs": 10
+     },
+     {
+      "t": 336.21,
+      "rate": 12731.790579,
+      "secs": 10
+     },
+     {
+      "t": 346.22,
+      "rate": 12707.894803,
+      "secs": 10
+     },
+     {
+      "t": 356.24,
+      "rate": 12699.780756,
+      "secs": 10
+     },
+     {
+      "t": 366.25,
+      "rate": 12694.891421,
+      "secs": 10
+     },
+     {
+      "t": 376.26,
+      "rate": 12668.742521,
+      "secs": 10
+     },
+     {
+      "t": 386.27,
+      "rate": 12696.333457,
+      "secs": 10
+     },
+     {
+      "t": 396.28,
+      "rate": 12715.41673,
+      "secs": 10
+     },
+     {
+      "t": 406.29,
+      "rate": 12694.953668,
+      "secs": 10
+     },
+     {
+      "t": 416.31,
+      "rate": 12690.503528,
+      "secs": 10
+     },
+     {
+      "t": 426.32,
+      "rate": 12698.772472,
+      "secs": 10
+     },
+     {
+      "t": 436.33,
+      "rate": 12695.088446,
+      "secs": 10
+     },
+     {
+      "t": 446.34,
+      "rate": 12689.53056,
+      "secs": 10
+     },
+     {
+      "t": 456.36,
+      "rate": 12686.820277,
+      "secs": 10
+     },
+     {
+      "t": 466.37,
+      "rate": 12693.450813,
+      "secs": 10
+     },
+     {
+      "t": 475.38,
+      "rate": 12728.534334,
+      "secs": 9
+     }
+    ],
+    "turbostat_raw": "/home/user/Work/sysbench-suite/results/2026-11-29_234108/raw/cpu_sustained_turbostat.txt",
+    "pkg_watts": [
+     87.99,
+     88.03,
+     87.98,
+     87.98,
+     87.97,
+     88.07,
+     87.97,
+     87.98,
+     87.98,
+     87.98,
+     87.96,
+     87.98,
+     87.97,
+     87.98,
+     88.06,
+     87.98,
+     87.98,
+     87.97,
+     88.06,
+     87.69,
+     88.13,
+     87.98,
+     88.07,
+     87.98,
+     87.97,
+     87.98,
+     87.98,
+     88.06,
+     87.98,
+     87.94,
+     87.95,
+     87.98,
+     87.9,
+     88.06,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     87.97,
+     88.07,
+     87.84,
+     87.98,
+     87.98,
+     87.98,
+     88.07,
+     87.98,
+     88.02,
+     87.97,
+     87.98,
+     87.98,
+     87.91,
+     87.98,
+     87.97,
+     88.04,
+     87.98,
+     87.98,
+     87.97,
+     88.07,
+     87.98,
+     87.98,
+     87.83,
+     87.98,
+     88.06,
+     87.97,
+     87.98,
+     87.97,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     87.94,
+     87.98,
+     87.98,
+     87.98,
+     87.97,
+     88.07,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     87.94,
+     87.98,
+     87.97,
+     87.98,
+     88.07,
+     87.98,
+     87.97,
+     87.98,
+     88.06,
+     87.98,
+     87.85,
+     87.98,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     88.06,
+     87.98,
+     87.8,
+     87.98,
+     88.06,
+     87.98,
+     87.97,
+     87.98,
+     87.98,
+     87.98,
+     88.06,
+     87.98,
+     87.83,
+     87.98,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     88.07,
+     87.98,
+     87.98,
+     87.98,
+     87.84,
+     88.07,
+     87.97,
+     87.98,
+     87.98,
+     87.98,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     87.91,
+     87.98,
+     87.97,
+     87.98,
+     87.98,
+     87.98,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     87.94,
+     87.93,
+     88.06,
+     87.98,
+     87.98,
+     87.97,
+     87.98,
+     88.07,
+     87.97,
+     87.98,
+     87.84,
+     88.07,
+     87.97,
+     87.98,
+     87.98,
+     87.98,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     87.91,
+     87.98,
+     87.97,
+     87.98,
+     87.98,
+     88.07,
+     87.97,
+     87.98,
+     87.96,
+     88.07,
+     87.83,
+     87.97,
+     87.98,
+     87.98,
+     88.07,
+     87.98,
+     87.98,
+     87.98,
+     88.06,
+     87.98,
+     87.83,
+     87.98,
+     88.06,
+     87.97,
+     87.98,
+     87.98,
+     87.97,
+     88.07,
+     87.97,
+     87.98,
+     87.86,
+     88.06,
+     87.97,
+     87.97,
+     87.97,
+     88.06,
+     87.97,
+     87.98,
+     88.05,
+     87.96,
+     87.85,
+     87.98,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     88.07,
+     87.98,
+     87.97,
+     87.98,
+     87.95,
+     87.98,
+     87.97,
+     87.98,
+     87.97,
+     88.07,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     87.93,
+     87.98,
+     87.97,
+     87.98,
+     88.07,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     88.06,
+     87.83,
+     87.98,
+     87.97,
+     88.07,
+     87.97,
+     87.97,
+     87.97,
+     88.06,
+     87.97,
+     87.98,
+     87.9,
+     87.97,
+     87.98,
+     87.97,
+     87.97,
+     88.07,
+     87.97,
+     87.98,
+     87.97,
+     88.07,
+     87.86,
+     87.98,
+     87.97,
+     88.07,
+     87.98,
+     87.98,
+     87.97,
+     88.07,
+     87.97,
+     87.98,
+     87.85,
+     87.98,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     88.06,
+     87.98,
+     87.97,
+     87.98,
+     87.92,
+     87.98,
+     87.98,
+     87.98,
+     87.97,
+     88.07,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     87.92,
+     87.98,
+     87.97,
+     87.98,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     87.98,
+     88.06,
+     87.79,
+     87.98,
+     87.97,
+     88.06,
+     87.98,
+     87.98,
+     87.98,
+     88.07,
+     87.97
+    ]
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "cpu_stress_all",
+   "component": "cpu",
+   "title": "CPU every-method stress (60 s, stress-ng)",
+   "status": "ok",
+   "t_start": 475.38,
+   "t_end": 535.39,
+   "results": [
+    {
+     "metric": "bogo-ops/s (all methods)",
+     "value": 31506.494,
+     "unit": "ops/s",
+     "tool": "stress-ng",
+     "better": "higher"
+    }
+   ],
+   "notes": [],
+   "extra": {},
+   "failed_tools": []
+  },
+  {
+   "name": "mem",
+   "component": "mem",
+   "title": "Memory bandwidth",
+   "status": "ok",
+   "t_start": 535.39,
+   "t_end": 592.68,
+   "results": [
+    {
+     "metric": "read bandwidth",
+     "value": 901.897,
+     "unit": "GB/s",
+     "tool": "sysbench",
+     "better": "higher",
+     "confidence": "low",
+     "why": "sysbench's memory test repeatedly walks one small per-thread buffer, so it mostly measures CPU cache, not RAM - see Cross-checks"
+    },
+    {
+     "metric": "write bandwidth",
+     "value": 79.773,
+     "unit": "GB/s",
+     "tool": "sysbench",
+     "better": "higher",
+     "confidence": "low",
+     "why": "sysbench's memory test repeatedly walks one small per-thread buffer, so it mostly measures CPU cache, not RAM - see Cross-checks"
+    },
+    {
+     "metric": "random 4K read (1 thread)",
+     "value": 5.957,
+     "unit": "GB/s",
+     "tool": "sysbench",
+     "better": "higher",
+     "confidence": "low",
+     "why": "sysbench's memory test repeatedly walks one small per-thread buffer, so it mostly measures CPU cache, not RAM - see Cross-checks"
+    },
+    {
+     "metric": "Copy",
+     "value": 34.334,
+     "unit": "GB/s",
+     "tool": "STREAM-style",
+     "better": "higher",
+     "confidence": "high",
+     "why": "streams 1221 MiB arrays, far larger than the CPU caches"
+    },
+    {
+     "metric": "Scale",
+     "value": 34.229,
+     "unit": "GB/s",
+     "tool": "STREAM-style",
+     "better": "higher",
+     "confidence": "high",
+     "why": "streams 1221 MiB arrays, far larger than the CPU caches"
+    },
+    {
+     "metric": "Add",
+     "value": 38.433,
+     "unit": "GB/s",
+     "tool": "STREAM-style",
+     "better": "higher",
+     "confidence": "high",
+     "why": "streams 1221 MiB arrays, far larger than the CPU caches"
+    },
+    {
+     "metric": "Triad",
+     "value": 38.625,
+     "unit": "GB/s",
+     "tool": "STREAM-style",
+     "better": "higher",
+     "confidence": "high",
+     "why": "streams 1221 MiB arrays, far larger than the CPU caches"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "settings": {
+     "stream_elements": 160000000,
+     "sysbench_secs": 20
+    },
+    "stream_elements": 160000000
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "disk_nvme0n1_seqwrite",
+   "component": "disk",
+   "title": "Storage nvme0n1 (KINGSTON SNV2S2000G) sequential write (1M, QD16)",
+   "status": "ok",
+   "t_start": 592.68,
+   "t_end": 683.07,
+   "results": [
+    {
+     "metric": "throughput",
+     "value": 3046.193,
+     "unit": "MB/s",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "mean latency",
+     "value": 5497.975,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    },
+    {
+     "metric": "p99 latency",
+     "value": 10551.296,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "target": {
+     "path": "/mnt/games",
+     "dev": "nvme0n1p1",
+     "disks": [
+      "nvme0n1"
+     ],
+     "why": "writable ext4 mount with 1706 GiB free",
+     "model": "KINGSTON SNV2S2000G",
+     "file_size": 17179869184,
+     "stack": {
+      "fs": "ext4",
+      "encrypted": false,
+      "compress": null,
+      "layers": [
+       "ext4"
+      ]
+     }
+    },
+    "job": "seqwrite",
+    "settings": {
+     "file_size": 17179869184,
+     "secs": 90,
+     "fs": "ext4",
+     "encrypted": false
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "disk_nvme0n1_seqread",
+   "component": "disk",
+   "title": "Storage nvme0n1 (KINGSTON SNV2S2000G) sequential read (1M, QD16)",
+   "status": "ok",
+   "t_start": 683.07,
+   "t_end": 713.46,
+   "results": [
+    {
+     "metric": "throughput",
+     "value": 3699.074,
+     "unit": "MB/s",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "mean latency",
+     "value": 4528.993,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    },
+    {
+     "metric": "p99 latency",
+     "value": 4751.36,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "target": {
+     "path": "/mnt/games",
+     "dev": "nvme0n1p1",
+     "disks": [
+      "nvme0n1"
+     ],
+     "why": "writable ext4 mount with 1706 GiB free",
+     "model": "KINGSTON SNV2S2000G",
+     "file_size": 17179869184,
+     "stack": {
+      "fs": "ext4",
+      "encrypted": false,
+      "compress": null,
+      "layers": [
+       "ext4"
+      ]
+     }
+    },
+    "job": "seqread",
+    "settings": {
+     "file_size": 17179869184,
+     "secs": 30,
+     "fs": "ext4",
+     "encrypted": false
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "disk_nvme0n1_randread",
+   "component": "disk",
+   "title": "Storage nvme0n1 (KINGSTON SNV2S2000G) random read (4K, QD32)",
+   "status": "ok",
+   "t_start": 713.46,
+   "t_end": 743.85,
+   "results": [
+    {
+     "metric": "IOPS",
+     "value": 241890.27,
+     "unit": "IOPS",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "throughput",
+     "value": 990.783,
+     "unit": "MB/s",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "mean latency",
+     "value": 131.272,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    },
+    {
+     "metric": "p99 latency",
+     "value": 296.96,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "target": {
+     "path": "/mnt/games",
+     "dev": "nvme0n1p1",
+     "disks": [
+      "nvme0n1"
+     ],
+     "why": "writable ext4 mount with 1706 GiB free",
+     "model": "KINGSTON SNV2S2000G",
+     "file_size": 17179869184,
+     "stack": {
+      "fs": "ext4",
+      "encrypted": false,
+      "compress": null,
+      "layers": [
+       "ext4"
+      ]
+     }
+    },
+    "job": "randread",
+    "settings": {
+     "file_size": 17179869184,
+     "secs": 30,
+     "fs": "ext4",
+     "encrypted": false
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "disk_nvme0n1_randwrite",
+   "component": "disk",
+   "title": "Storage nvme0n1 (KINGSTON SNV2S2000G) random write (4K, QD32)",
+   "status": "ok",
+   "t_start": 743.85,
+   "t_end": 774.25,
+   "results": [
+    {
+     "metric": "IOPS",
+     "value": 353096.005,
+     "unit": "IOPS",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "throughput",
+     "value": 1446.281,
+     "unit": "MB/s",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "mean latency",
+     "value": 89.106,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    },
+    {
+     "metric": "p99 latency",
+     "value": 1089.536,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "target": {
+     "path": "/mnt/games",
+     "dev": "nvme0n1p1",
+     "disks": [
+      "nvme0n1"
+     ],
+     "why": "writable ext4 mount with 1706 GiB free",
+     "model": "KINGSTON SNV2S2000G",
+     "file_size": 17179869184,
+     "stack": {
+      "fs": "ext4",
+      "encrypted": false,
+      "compress": null,
+      "layers": [
+       "ext4"
+      ]
+     }
+    },
+    "job": "randwrite",
+    "settings": {
+     "file_size": 17179869184,
+     "secs": 30,
+     "fs": "ext4",
+     "encrypted": false
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "disk_nvme1n1_seqwrite",
+   "component": "disk",
+   "title": "Storage nvme1n1 (Samsung SSD 990 PRO 1TB) sequential write (1M, QD16)",
+   "status": "ok",
+   "t_start": 774.25,
+   "t_end": 864.64,
+   "results": [
+    {
+     "metric": "throughput",
+     "value": 1773.727,
+     "unit": "MB/s",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "mean latency",
+     "value": 9358.837,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    },
+    {
+     "metric": "p99 latency",
+     "value": 11862.016,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "target": {
+     "path": "/home/user/Work/sysbench-suite",
+     "dev": "dm-0",
+     "disks": [
+      "nvme1n1"
+     ],
+     "why": "writable btrfs mount with 750 GiB free",
+     "model": "Samsung SSD 990 PRO 1TB",
+     "file_size": 17179869184,
+     "stack": {
+      "fs": "btrfs",
+      "encrypted": true,
+      "compress": "zstd:3",
+      "layers": [
+       "LUKS/dm-crypt encryption",
+       "btrfs (compress=zstd:3)"
+      ]
+     }
+    },
+    "job": "seqwrite",
+    "settings": {
+     "file_size": 17179869184,
+     "secs": 90,
+     "fs": "btrfs",
+     "encrypted": true
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "disk_nvme1n1_seqread",
+   "component": "disk",
+   "title": "Storage nvme1n1 (Samsung SSD 990 PRO 1TB) sequential read (1M, QD16)",
+   "status": "ok",
+   "t_start": 864.64,
+   "t_end": 895.03,
+   "results": [
+    {
+     "metric": "throughput",
+     "value": 5926.798,
+     "unit": "MB/s",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "mean latency",
+     "value": 2818.898,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    },
+    {
+     "metric": "p99 latency",
+     "value": 3981.312,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "target": {
+     "path": "/home/user/Work/sysbench-suite",
+     "dev": "dm-0",
+     "disks": [
+      "nvme1n1"
+     ],
+     "why": "writable btrfs mount with 750 GiB free",
+     "model": "Samsung SSD 990 PRO 1TB",
+     "file_size": 17179869184,
+     "stack": {
+      "fs": "btrfs",
+      "encrypted": true,
+      "compress": "zstd:3",
+      "layers": [
+       "LUKS/dm-crypt encryption",
+       "btrfs (compress=zstd:3)"
+      ]
+     }
+    },
+    "job": "seqread",
+    "settings": {
+     "file_size": 17179869184,
+     "secs": 30,
+     "fs": "btrfs",
+     "encrypted": true
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "disk_nvme1n1_randread",
+   "component": "disk",
+   "title": "Storage nvme1n1 (Samsung SSD 990 PRO 1TB) random read (4K, QD32)",
+   "status": "ok",
+   "t_start": 895.03,
+   "t_end": 925.43,
+   "results": [
+    {
+     "metric": "IOPS",
+     "value": 361110.53,
+     "unit": "IOPS",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "throughput",
+     "value": 1479.109,
+     "unit": "MB/s",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "mean latency",
+     "value": 86.038,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    },
+    {
+     "metric": "p99 latency",
+     "value": 164.864,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "target": {
+     "path": "/home/user/Work/sysbench-suite",
+     "dev": "dm-0",
+     "disks": [
+      "nvme1n1"
+     ],
+     "why": "writable btrfs mount with 750 GiB free",
+     "model": "Samsung SSD 990 PRO 1TB",
+     "file_size": 17179869184,
+     "stack": {
+      "fs": "btrfs",
+      "encrypted": true,
+      "compress": "zstd:3",
+      "layers": [
+       "LUKS/dm-crypt encryption",
+       "btrfs (compress=zstd:3)"
+      ]
+     }
+    },
+    "job": "randread",
+    "settings": {
+     "file_size": 17179869184,
+     "secs": 30,
+     "fs": "btrfs",
+     "encrypted": true
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "disk_nvme1n1_randwrite",
+   "component": "disk",
+   "title": "Storage nvme1n1 (Samsung SSD 990 PRO 1TB) random write (4K, QD32)",
+   "status": "ok",
+   "t_start": 925.43,
+   "t_end": 956.57,
+   "results": [
+    {
+     "metric": "IOPS",
+     "value": 129979.161,
+     "unit": "IOPS",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "throughput",
+     "value": 532.395,
+     "unit": "MB/s",
+     "tool": "fio",
+     "better": "higher"
+    },
+    {
+     "metric": "mean latency",
+     "value": 233.324,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    },
+    {
+     "metric": "p99 latency",
+     "value": 333.824,
+     "unit": "\u00b5s",
+     "tool": "fio",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "target": {
+     "path": "/home/user/Work/sysbench-suite",
+     "dev": "dm-0",
+     "disks": [
+      "nvme1n1"
+     ],
+     "why": "writable btrfs mount with 750 GiB free",
+     "model": "Samsung SSD 990 PRO 1TB",
+     "file_size": 17179869184,
+     "stack": {
+      "fs": "btrfs",
+      "encrypted": true,
+      "compress": "zstd:3",
+      "layers": [
+       "LUKS/dm-crypt encryption",
+       "btrfs (compress=zstd:3)"
+      ]
+     }
+    },
+    "job": "randwrite",
+    "settings": {
+     "file_size": 17179869184,
+     "secs": 30,
+     "fs": "btrfs",
+     "encrypted": true
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "gpu_graphics",
+   "component": "gpu",
+   "title": "GPU graphics",
+   "status": "ok",
+   "t_start": 980.02,
+   "t_end": 2281.87,
+   "results": [
+    {
+     "metric": "score",
+     "value": 44837.0,
+     "unit": "points",
+     "tool": "vkmark",
+     "better": "higher"
+    },
+    {
+     "metric": "score",
+     "value": 15319.0,
+     "unit": "points",
+     "tool": "glmark2",
+     "better": "higher"
+    },
+    {
+     "metric": "score (vulkan)",
+     "value": 42034.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (vulkan)",
+     "value": 251.7,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "score (vulkan-compute)",
+     "value": 39579.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (vulkan-compute)",
+     "value": 237.0,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "score (vulkan-mesh)",
+     "value": 37641.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (vulkan-mesh)",
+     "value": 225.4,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "score (vulkan-rt)",
+     "value": 26770.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (vulkan-rt)",
+     "value": 160.3,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "score (opengl)",
+     "value": 43492.0,
+     "unit": "points",
+     "tool": "gravitymark",
+     "better": "higher"
+    },
+    {
+     "metric": "avg FPS (opengl)",
+     "value": 260.4,
+     "unit": "FPS",
+     "tool": "gravitymark",
+     "better": "higher"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "settings": {
+     "resolution": "2560x1440",
+     "vkmark_size": "2560x1440",
+     "glmark2_render_size": "2560x1440",
+     "gravitymark_render_size": "2560x1440"
+    },
+    "vendor_monitor": {
+     "reasons": [
+      "PPT0",
+      "PPT1"
+     ],
+     "counts": {
+      "PPT0": 859,
+      "PPT1": 755
+     },
+     "samples": 1287,
+     "other_devices": {
+      "EDC_CPU": 548
+     },
+     "source": "amdgpu_top",
+     "peaks": {
+      "vram_peak_gbs": 623,
+      "edge_c": 59,
+      "junction_c": 83,
+      "sclk_mhz": 2734,
+      "power_w": 234
+     }
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "gpu_compute",
+   "component": "gpu",
+   "title": "GPU compute (clpeak: Vulkan + OpenCL)",
+   "status": "ok",
+   "t_start": 2282.08,
+   "t_end": 2324.41,
+   "results": [
+    {
+     "metric": "fp32 compute (Vulkan)",
+     "value": 39000.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16 compute (Vulkan)",
+     "value": 38800.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp64 compute (Vulkan)",
+     "value": 636.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16/fp32 mixed compute (Vulkan)",
+     "value": 39100.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16 matrix (WMMA/coopmat) (Vulkan)",
+     "value": 72900.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "int8 dot product (Vulkan)",
+     "value": 69700.0,
+     "unit": "GOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "global memory bandwidth (Vulkan)",
+     "value": 560.0,
+     "unit": "GB/s",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "PCIe transfer (best direction) (Vulkan)",
+     "value": 28.1,
+     "unit": "GB/s",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp32 compute (OpenCL)",
+     "value": 37100.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16 compute (OpenCL)",
+     "value": 37100.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "fp16/fp32 mixed compute (OpenCL)",
+     "value": 36600.0,
+     "unit": "GFLOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "int8 dot product (OpenCL)",
+     "value": 67200.0,
+     "unit": "GOPS",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "global memory bandwidth (OpenCL)",
+     "value": 559.0,
+     "unit": "GB/s",
+     "tool": "clpeak",
+     "better": "higher"
+    },
+    {
+     "metric": "PCIe transfer (best direction) (OpenCL)",
+     "value": 21.0,
+     "unit": "GB/s",
+     "tool": "clpeak",
+     "better": "higher"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "settings": {
+     "clpeak": "3",
+     "tests": "fp32,fp16,bandwidth,fp64,mixed,int8,matrix,transfer"
+    },
+    "all_devices": {
+     "Vulkan: AMD Radeon RX 7800 XT (RADV NAVI32)": {
+      "fp32": 39000.0,
+      "fp16": 38800.0,
+      "fp64": 636.0,
+      "mixed": 39100.0,
+      "int8": 69700.0,
+      "matrix": 72900.0,
+      "bw": 560.0,
+      "transfer": 28.1
+     },
+     "OpenCL: AMD Radeon RX 7800 XT (radeonsi, navi32, ACO, DRM 3.64, 7.2.15-4-omarchy)": {
+      "fp32": 37100.0,
+      "fp16": 37100.0,
+      "mixed": 36600.0,
+      "int8": 67200.0,
+      "bw": 559.0,
+      "transfer": 21.0
+     }
+    },
+    "vendor_monitor": {
+     "reasons": [
+      "PPT0",
+      "PPT1",
+      "TDC_GFX",
+      "TEMP_HOTSPOT"
+     ],
+     "counts": {
+      "PPT0": 24,
+      "TEMP_HOTSPOT": 5,
+      "PPT1": 4,
+      "TDC_GFX": 2
+     },
+     "samples": 41,
+     "other_devices": {
+      "EDC_CPU": 5
+     },
+     "source": "amdgpu_top",
+     "peaks": {
+      "vram_peak_gbs": 623,
+      "edge_c": 58,
+      "junction_c": 90,
+      "sclk_mhz": 2718,
+      "power_w": 213
+     },
+     "thermal_clock": {
+      "flagged_mhz": 2565.0,
+      "clear_mhz": 2456.909090909091,
+      "flagged_n": 5,
+      "clear_n": 33
+     }
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "gpu_sustained",
+   "component": "gpu",
+   "title": "GPU sustained load (300 s)",
+   "status": "ok",
+   "t_start": 2324.41,
+   "t_end": 2625.96,
+   "results": [
+    {
+     "metric": "avg FPS",
+     "value": 194.0,
+     "unit": "FPS",
+     "tool": "furmark",
+     "better": "higher"
+    },
+    {
+     "metric": "min FPS",
+     "value": 191.0,
+     "unit": "FPS",
+     "tool": "furmark",
+     "better": "higher"
+    },
+    {
+     "metric": "max FPS",
+     "value": 202.0,
+     "unit": "FPS",
+     "tool": "furmark",
+     "better": "higher"
+    },
+    {
+     "metric": "max GPU temperature (FurMark's sensor)",
+     "value": 59.0,
+     "unit": "\u00b0C",
+     "tool": "furmark",
+     "better": "info"
+    },
+    {
+     "metric": "max core clock (FurMark's sensor)",
+     "value": 1836.0,
+     "unit": "MHz",
+     "tool": "furmark",
+     "better": "info"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "settings": {
+     "resolution": "2560x1440",
+     "secs": 300,
+     "render_size": "1261x1390"
+    },
+    "load_tool": "furmark",
+    "no_results_expected": true,
+    "vendor_monitor": {
+     "reasons": [
+      "PPT0",
+      "PPT1"
+     ],
+     "counts": {
+      "PPT0": 293,
+      "PPT1": 4
+     },
+     "samples": 294,
+     "other_devices": {
+      "EDC_CPU": 5
+     },
+     "source": "amdgpu_top",
+     "peaks": {
+      "vram_peak_gbs": 623,
+      "edge_c": 59,
+      "junction_c": 79,
+      "sclk_mhz": 1856,
+      "power_w": 229
+     }
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "net_local",
+   "component": "net",
+   "title": "Local network (no server)",
+   "status": "partial",
+   "t_start": 2625.96,
+   "t_end": 2684.31,
+   "results": [
+    {
+     "metric": "enp14s0 link speed",
+     "value": 1000.0,
+     "unit": "Mb/s",
+     "tool": "ethtool",
+     "better": "info"
+    },
+    {
+     "metric": "gateway latency avg",
+     "value": 0.639,
+     "unit": "ms",
+     "tool": "ping",
+     "better": "lower"
+    },
+    {
+     "metric": "gateway latency max",
+     "value": 0.876,
+     "unit": "ms",
+     "tool": "ping",
+     "better": "lower"
+    },
+    {
+     "metric": "gateway jitter (mdev)",
+     "value": 0.08,
+     "unit": "ms",
+     "tool": "ping",
+     "better": "lower"
+    },
+    {
+     "metric": "gateway packet loss",
+     "value": 0.0,
+     "unit": "%",
+     "tool": "ping",
+     "better": "lower"
+    },
+    {
+     "metric": "loopback TCP (1 stream)",
+     "value": 144.744,
+     "unit": "Gbit/s",
+     "tool": "iperf3",
+     "better": "higher"
+    },
+    {
+     "metric": "loopback TCP (4 streams)",
+     "value": 511.88,
+     "unit": "Gbit/s",
+     "tool": "iperf3",
+     "better": "higher"
+    },
+    {
+     "metric": "loopback UDP received",
+     "value": 11.806,
+     "unit": "Gbit/s",
+     "tool": "iperf3",
+     "better": "higher"
+    },
+    {
+     "metric": "loopback UDP loss",
+     "value": 0.053,
+     "unit": "%",
+     "tool": "iperf3",
+     "better": "info"
+    }
+   ],
+   "notes": [
+    "failed step(s): Latency emulation (tc netem on lo), 20 ms RTT - see Network test steps"
+   ],
+   "extra": {
+    "steps": [
+     {
+      "key": "nic_enp14s0",
+      "step": "Adapter enp14s0",
+      "status": "ok",
+      "evidence": "Realtek Semiconductor Co., Ltd. RTL8125 2.5GbE Controller (rev 05): link 1000 Mb/s full, adapter supports up to 2500 Mb/s, other end advertises up to 1000 Mb/s, driver r8169, firmware rtl8125b-2_0.0.2 07/13/20"
+     },
+     {
+      "key": "nic_wlp15s0",
+      "step": "Adapter wlp15s0 (Wi-Fi)",
+      "status": "ok",
+      "evidence": "signal -60 dBm, tx 576.4 Mbit/s, 5220 MHz"
+     },
+     {
+      "key": "tcp_cfg",
+      "step": "TCP / queueing settings",
+      "status": "ok",
+      "evidence": "congestion control bbr, default qdisc fq, tcp_rmem max 33554432 B, tcp_wmem max 4194304 B"
+     },
+     {
+      "key": "qdisc_enp14s0",
+      "step": "Queueing discipline on enp14s0 (tc)",
+      "status": "ok",
+      "evidence": "fq: 0 drops, 0 overlimits, 0 requeues since it was set up"
+     },
+     {
+      "key": "qdisc_wlp15s0",
+      "step": "Queueing discipline on wlp15s0 (tc)",
+      "status": "ok",
+      "evidence": "noqueue: 0 drops, 0 overlimits, 0 requeues since it was set up"
+     },
+     {
+      "key": "gw_ping",
+      "step": "Gateway 192.0.2.3: ICMP echo",
+      "status": "ok",
+      "evidence": "50 sent via enp14s0, 50 replies (0% loss), min 0.5 / avg 0.639 / max 0.876 ms, jitter 0.08 ms"
+     },
+     {
+      "key": "gw_arp",
+      "step": "Gateway 192.0.2.3: ARP",
+      "status": "ok",
+      "evidence": "router answered ARP: MAC 02:00:00:00:00:01 (REACHABLE)"
+     },
+     {
+      "key": "lo_tcp_1",
+      "step": "Loopback TCP, 1 stream",
+      "status": "ok",
+      "evidence": "144.7 Gbit/s over 15 s; ss mid-transfer: 2 socket(s), rtt 0.018 ms, cwnd 14, delivery rate 87.4 Gbit/s, 0 retrans"
+     },
+     {
+      "key": "lo_tcp_4",
+      "step": "Loopback TCP, 4 streams",
+      "status": "ok",
+      "evidence": "511.9 Gbit/s over 15 s; ss mid-transfer: 5 socket(s), rtt 0.016 ms, cwnd 22, delivery rate 87.4 Gbit/s, 2 retrans"
+     },
+     {
+      "key": "lo_udp",
+      "step": "Loopback UDP flood",
+      "status": "ok",
+      "evidence": "11.8 Gbit/s received, 8318 of 15811319 datagrams lost (0.1%) - loss here is the receiver's socket buffer overflowing, which is what this flood is meant to show"
+     },
+     {
+      "key": "netem_20",
+      "step": "Latency emulation (tc netem on lo), 20 ms RTT",
+      "status": "failed",
+      "evidence": "could not add netem: sudo: a password is required"
+     },
+     {
+      "key": "selftest",
+      "step": "NIC hardware self-test (ethtool -t)",
+      "status": "skipped",
+      "evidence": "no adapter's driver supports the ethtool self-test (enp14s0: r8169, wlp15s0: mt7921e)"
+     },
+     {
+      "key": "counters_enp14s0",
+      "step": "Error / drop counters on enp14s0 (ip -s, ethtool -S)",
+      "status": "ok",
+      "evidence": "errors during this test: none; errors since boot: none; kernel drops (routine - unknown protocols / unsubscribed multicast, not faults): rx_dropped +36 (102104 since boot), tx_dropped +0 (4 since boot); link changes: +0 (4 since boot)"
+     },
+     {
+      "key": "counters_wlp15s0",
+      "step": "Error / drop counters on wlp15s0 (ip -s, ethtool -S)",
+      "status": "ok",
+      "evidence": "errors during this test: none; errors since boot: none; kernel drops (routine - unknown protocols / unsubscribed multicast, not faults): rx_dropped +0 (82 since boot), tx_dropped +0 (11 since boot); link changes: +0 (4 since boot)"
+     },
+     {
+      "key": "nstat",
+      "step": "Kernel network counters (nstat)",
+      "status": "ok",
+      "evidence": "over 58.3 s: TcpRetransSegs +11, UdpRcvbufErrors +11563, UdpInErrors +11563 (includes the loopback tests)"
+     }
+    ],
+    "settings": {
+     "gateway": "192.0.2.3",
+     "default_iface": "enp14s0",
+     "loopback_secs": 15,
+     "gateway_pings": 50,
+     "loopback_streams": "1,4"
+    },
+    "sysctl": {
+     "net.ipv4.tcp_congestion_control": "bbr",
+     "net.ipv4.tcp_available_congestion_control": "reno cubic bbr",
+     "net.core.default_qdisc": "fq",
+     "net.core.rmem_max": "4194304",
+     "net.core.wmem_max": "4194304",
+     "net.ipv4.tcp_rmem": "4096 131072 33554432",
+     "net.ipv4.tcp_wmem": "4096 16384 4194304",
+     "net.ipv4.tcp_mtu_probing": "1",
+     "net.ipv4.tcp_ecn": "2",
+     "net.ipv4.tcp_fastopen": "1",
+     "net.core.netdev_max_backlog": "1000",
+     "net.ipv4.tcp_window_scaling": "1"
+    },
+    "route": {
+     "dev": "enp14s0",
+     "gateway": "192.0.2.3",
+     "link_mbps": 1000,
+     "tcp_max_mbps": 941,
+     "wireless": false,
+     "other_routes": [
+      {
+       "gateway": "192.0.2.3",
+       "dev": "wlp15s0",
+       "metric": 600
+      }
+     ]
+    },
+    "nics": [
+     {
+      "name": "enp14s0",
+      "wireless": false,
+      "state": "up",
+      "driver": "r8169",
+      "pci": "0000:0e:00.0",
+      "mtu": 1500,
+      "model": "Realtek Semiconductor Co., Ltd. RTL8125 2.5GbE Controller (rev 05)",
+      "speed_mbps": 1000,
+      "duplex": "Full",
+      "autoneg": "on",
+      "link": "yes",
+      "supported_max": 2500,
+      "advertised_max": 2500,
+      "partner_max": 1000,
+      "port": "Twisted Pair",
+      "firmware": "rtl8125b-2_0.0.2 07/13/20",
+      "supports_test": false,
+      "offloads": {
+       "rx-checksumming": "on",
+       "tx-checksumming": "on",
+       "tcp-segmentation-offload": "on",
+       "generic-segmentation-offload": "on",
+       "generic-receive-offload": "on",
+       "large-receive-offload": "off"
+      },
+      "ring": {
+       "rx_max": 256.0,
+       "rx": 256.0,
+       "tx_max": 256.0,
+       "tx": 256.0
+      },
+      "eee": "enabled - inactive"
+     },
+     {
+      "name": "wlp15s0",
+      "wireless": true,
+      "state": "up",
+      "driver": "mt7921e",
+      "pci": "0000:0f:00.0",
+      "mtu": 1500,
+      "model": "MEDIATEK Corp. MT7922 802.11ax PCI Express Wireless Network Adapter",
+      "speed_mbps": null,
+      "duplex": null,
+      "autoneg": null,
+      "link": "yes",
+      "supported_max": null,
+      "advertised_max": null,
+      "partner_max": null,
+      "port": null,
+      "firmware": "____000000-20260724143402",
+      "supports_test": false,
+      "offloads": {
+       "rx-checksumming": "on",
+       "tx-checksumming": "off",
+       "tcp-segmentation-offload": "off",
+       "generic-segmentation-offload": "off",
+       "generic-receive-offload": "on",
+       "large-receive-offload": "off"
+      },
+      "ring": {
+       "rx_max": null,
+       "rx": null,
+       "tx_max": null,
+       "tx": null
+      },
+      "wifi": {
+       "connected": true,
+       "signal_dbm": -60.0,
+       "tx_mbps": 576.4,
+       "rx_mbps": 6.0,
+       "freq_mhz": 5220.0
+      }
+     }
+    ],
+    "_lo_server": 51185,
+    "ss": {
+     "1 stream": {
+      "sockets": 2,
+      "rtt_ms": 0.018,
+      "cwnd": 14,
+      "delivery_rate": "87.4 Gbit/s",
+      "retrans": 0
+     },
+     "4 streams": {
+      "sockets": 5,
+      "rtt_ms": 0.016,
+      "cwnd": 22,
+      "delivery_rate": "87.4 Gbit/s",
+      "retrans": 2
+     }
+    },
+    "udp_lost_packets": 8318,
+    "counters": {
+     "secs": 58.3,
+     "nstat": {
+      "TcpRetransSegs": 11,
+      "TcpExtTCPLostRetransmit": 0,
+      "TcpExtTCPTimeouts": 0,
+      "TcpInErrs": 0,
+      "TcpExtListenDrops": 0,
+      "TcpExtTCPBacklogDrop": 0,
+      "IpInDiscards": 0,
+      "IpOutDiscards": 0,
+      "IpExtInNoRoutes": 0,
+      "UdpRcvbufErrors": 11563,
+      "UdpSndbufErrors": 0,
+      "UdpInErrors": 11563
+     },
+     "nstat_total": {
+      "TcpRetransSegs": 1561,
+      "TcpExtTCPLostRetransmit": 691,
+      "TcpExtTCPTimeouts": 862,
+      "TcpInErrs": 3,
+      "TcpExtListenDrops": 0,
+      "TcpExtTCPBacklogDrop": 0,
+      "IpInDiscards": 0,
+      "IpOutDiscards": 493,
+      "IpExtInNoRoutes": 4,
+      "UdpRcvbufErrors": 11563,
+      "UdpSndbufErrors": 493,
+      "UdpInErrors": 11563
+     },
+     "ip": {
+      "lo": {
+       "rx_bytes": {
+        "delta": 1340066865447,
+        "total": 2680636081873
+       },
+       "rx_packets": {
+        "delta": 61673384,
+        "total": 107954657
+       },
+       "rx_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_dropped": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_over_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_multicast": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_length_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_crc_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_frame_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_fifo_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_missed_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_bytes": {
+        "delta": 1340066865447,
+        "total": 2680636081873
+       },
+       "tx_packets": {
+        "delta": 61673384,
+        "total": 107954657
+       },
+       "tx_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_dropped": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_carrier_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_collisions": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_aborted_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_fifo_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_window_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_heartbeat_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_carrier_changes": {
+        "delta": 0,
+        "total": 0
+       }
+      },
+      "enp14s0": {
+       "rx_bytes": {
+        "delta": 483240,
+        "total": 31350622435
+       },
+       "rx_packets": {
+        "delta": 784,
+        "total": 22479639
+       },
+       "rx_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_dropped": {
+        "delta": 36,
+        "total": 102104
+       },
+       "rx_over_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_multicast": {
+        "delta": 60,
+        "total": 210345
+       },
+       "rx_length_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_crc_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_frame_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_fifo_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_missed_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_bytes": {
+        "delta": 99591,
+        "total": 9227501900
+       },
+       "tx_packets": {
+        "delta": 540,
+        "total": 2346251
+       },
+       "tx_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_dropped": {
+        "delta": 0,
+        "total": 4
+       },
+       "tx_carrier_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_collisions": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_aborted_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_fifo_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_window_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_heartbeat_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_carrier_changes": {
+        "delta": 0,
+        "total": 4
+       }
+      },
+      "wlp15s0": {
+       "rx_bytes": {
+        "delta": 9929,
+        "total": 69021513
+       },
+       "rx_packets": {
+        "delta": 87,
+        "total": 342506
+       },
+       "rx_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_dropped": {
+        "delta": 0,
+        "total": 82
+       },
+       "rx_over_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_multicast": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_length_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_crc_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_frame_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_fifo_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "rx_missed_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_bytes": {
+        "delta": 869,
+        "total": 5717287
+       },
+       "tx_packets": {
+        "delta": 10,
+        "total": 60191
+       },
+       "tx_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_dropped": {
+        "delta": 0,
+        "total": 11
+       },
+       "tx_carrier_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_collisions": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_aborted_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_fifo_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_window_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_heartbeat_errors": {
+        "delta": 0,
+        "total": 0
+       },
+       "tx_carrier_changes": {
+        "delta": 0,
+        "total": 4
+       }
+      }
+     },
+     "ethtool": {
+      "enp14s0": {},
+      "wlp15s0": {}
+     },
+     "ethtool_total": {
+      "enp14s0": {},
+      "wlp15s0": {
+       "rx_dropped": 3,
+       "tx_retry_failed": 7,
+       "ba_miss_count": 6
+      }
+     },
+     "tc": {
+      "enp14s0": [
+       {
+        "kind": "fq",
+        "root": true,
+        "drops": 0,
+        "overlimits": 0,
+        "requeues": 0,
+        "drops_total": 0,
+        "backlog": 0
+       }
+      ],
+      "wlp15s0": [
+       {
+        "kind": "noqueue",
+        "root": true,
+        "drops": 0,
+        "overlimits": 0,
+        "requeues": 0,
+        "drops_total": 0,
+        "backlog": 0
+       }
+      ],
+      "lo": [
+       {
+        "kind": "noqueue",
+        "root": true,
+        "drops": 0,
+        "overlimits": 0,
+        "requeues": 0,
+        "drops_total": 0,
+        "backlog": 0
+       }
+      ]
+     }
+    }
+   },
+   "failed_tools": []
+  },
+  {
+   "name": "cooldown",
+   "component": "system",
+   "title": "Cooldown",
+   "status": "ok",
+   "t_start": 2684.31,
+   "t_end": 2744.32,
+   "results": [
+    {
+     "metric": "CPU temp (end)",
+     "value": 40.145,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "GPU hotspot (end)",
+     "value": 46.6,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "GPU edge (end)",
+     "value": 39.25,
+     "unit": "\u00b0C",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU clock (end)",
+     "value": 1125.15,
+     "unit": "MHz",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU load (end)",
+     "value": 0.37,
+     "unit": "%",
+     "tool": "sensors",
+     "better": "info"
+    },
+    {
+     "metric": "CPU time to idle+3 \u00b0C",
+     "value": 26.0,
+     "unit": "s",
+     "tool": "sensors",
+     "better": "lower"
+    }
+   ],
+   "notes": [],
+   "extra": {
+    "no_results_expected": true,
+    "settings": {
+     "after": "cpu,disk,gpu,mem,net",
+     "secs": 60
+    }
+   },
+   "failed_tools": []
+  }
+ ],
+ "sensor_stats": {
+  "idle": {
+   "cpu_temp": {
+    "min": 37.5,
+    "avg": 38.0,
+    "max": 41.5
+   },
+   "cpu_ccd_max": {
+    "min": 26.9,
+    "avg": 27.2,
+    "max": 27.8
+   },
+   "cpu_mhz_avg": {
+    "min": 1297.0,
+    "avg": 2206.7,
+    "max": 4641.0
+   },
+   "cpu_mhz_max": {
+    "min": 3756.0,
+    "avg": 4686.2,
+    "max": 5593.0
+   },
+   "cpu_load": {
+    "min": 0.2,
+    "avg": 0.3,
+    "max": 0.6
+   },
+   "gpu0_edge": {
+    "min": 29.0,
+    "avg": 30.0,
+    "max": 30.0
+   },
+   "gpu0_junction": {
+    "min": 35.0,
+    "avg": 36.2,
+    "max": 37.0
+   },
+   "gpu0_mem": {
+    "min": 33.0,
+    "avg": 36.8,
+    "max": 38.0
+   },
+   "gpu0_sclk": {
+    "min": 0.0,
+    "avg": 2.1,
+    "max": 5.0
+   },
+   "gpu0_mclk": {
+    "min": 96.0,
+    "avg": 586.9,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 10.0,
+    "avg": 25.1,
+    "max": 30.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 1.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1096.0,
+    "avg": 1101.7,
+    "max": 1130.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 33.0,
+    "avg": 33.5,
+    "max": 35.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 31.9,
+    "avg": 31.9,
+    "max": 31.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 29.5,
+    "max": 29.9
+   },
+   "dimm0_temp": {
+    "min": 26.5,
+    "avg": 26.6,
+    "max": 26.8
+   },
+   "dimm1_temp": {
+    "min": 25.8,
+    "avg": 25.8,
+    "max": 26.0
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 5.2
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.5
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 5.2
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.5
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "cpu_single": {
+   "cpu_temp": {
+    "min": 37.6,
+    "avg": 42.7,
+    "max": 54.5
+   },
+   "cpu_ccd_max": {
+    "min": 28.8,
+    "avg": 41.6,
+    "max": 58.8
+   },
+   "cpu_mhz_avg": {
+    "min": 1231.0,
+    "avg": 1723.3,
+    "max": 2414.0
+   },
+   "cpu_mhz_max": {
+    "min": 5342.0,
+    "avg": 5563.1,
+    "max": 5579.0
+   },
+   "cpu_load": {
+    "min": 0.3,
+    "avg": 6.4,
+    "max": 6.7
+   },
+   "gpu0_edge": {
+    "min": 30.0,
+    "avg": 30.0,
+    "max": 30.0
+   },
+   "gpu0_junction": {
+    "min": 36.0,
+    "avg": 36.9,
+    "max": 37.0
+   },
+   "gpu0_mem": {
+    "min": 36.0,
+    "avg": 37.5,
+    "max": 38.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.0,
+    "max": 4.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 620.9,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 21.0,
+    "avg": 26.3,
+    "max": 36.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1130.0,
+    "avg": 1130.0,
+    "max": 1130.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 33.0,
+    "avg": 34.2,
+    "max": 35.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 31.9,
+    "avg": 31.9,
+    "max": 31.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 28.9,
+    "max": 28.9
+   },
+   "dimm0_temp": {
+    "min": 26.5,
+    "avg": 26.6,
+    "max": 26.8
+   },
+   "dimm1_temp": {
+    "min": 25.8,
+    "avg": 25.8,
+    "max": 26.0
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.5
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.5
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.5
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.5
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "cpu_multi": {
+   "cpu_temp": {
+    "min": 51.5,
+    "avg": 54.9,
+    "max": 60.4
+   },
+   "cpu_ccd_max": {
+    "min": 43.1,
+    "avg": 53.2,
+    "max": 60.5
+   },
+   "cpu_mhz_avg": {
+    "min": 1610.0,
+    "avg": 4967.1,
+    "max": 5479.0
+   },
+   "cpu_mhz_max": {
+    "min": 3919.0,
+    "avg": 5132.1,
+    "max": 5570.0
+   },
+   "cpu_load": {
+    "min": 14.5,
+    "avg": 93.0,
+    "max": 100.0
+   },
+   "gpu0_edge": {
+    "min": 30.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.1,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 36.0,
+    "avg": 38.1,
+    "max": 40.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.1,
+    "max": 5.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 632.6,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 20.0,
+    "avg": 26.4,
+    "max": 31.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1130.0,
+    "avg": 1130.0,
+    "max": 1130.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 35.0,
+    "avg": 37.4,
+    "max": 39.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 31.9,
+    "avg": 32.1,
+    "max": 32.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 28.9,
+    "max": 28.9
+   },
+   "dimm0_temp": {
+    "min": 26.5,
+    "avg": 27.5,
+    "max": 30.0
+   },
+   "dimm1_temp": {
+    "min": 25.8,
+    "avg": 26.7,
+    "max": 29.0
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.9
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.5
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.9
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.5
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 6.8,
+    "max": 32.2
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "cpu_sustained": {
+   "cpu_temp": {
+    "min": 55.2,
+    "avg": 56.9,
+    "max": 57.2
+   },
+   "cpu_ccd_max": {
+    "min": 49.4,
+    "avg": 56.7,
+    "max": 57.8
+   },
+   "cpu_mhz_avg": {
+    "min": 4947.0,
+    "avg": 4998.9,
+    "max": 5280.0
+   },
+   "cpu_mhz_max": {
+    "min": 4947.0,
+    "avg": 4999.8,
+    "max": 5417.0
+   },
+   "cpu_load": {
+    "min": 49.4,
+    "avg": 99.7,
+    "max": 100.0
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.7,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 37.0,
+    "avg": 38.9,
+    "max": 40.0
+   },
+   "gpu0_sclk": {
+    "min": 0.0,
+    "avg": 2.4,
+    "max": 84.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 606.6,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 20.0,
+    "avg": 26.0,
+    "max": 35.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 5.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1096.0,
+    "avg": 1124.4,
+    "max": 1131.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 38.0,
+    "avg": 38.8,
+    "max": 40.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.1,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 32.9,
+    "avg": 33.0,
+    "max": 33.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 28.9,
+    "max": 28.9
+   },
+   "dimm0_temp": {
+    "min": 28.0,
+    "avg": 28.2,
+    "max": 30.0
+   },
+   "dimm1_temp": {
+    "min": 26.5,
+    "avg": 27.0,
+    "max": 29.0
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.9
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 3.0
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.9
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 3.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.8,
+    "max": 22.6
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "cpu_stress_all": {
+   "cpu_temp": {
+    "min": 57.0,
+    "avg": 57.6,
+    "max": 57.9
+   },
+   "cpu_ccd_max": {
+    "min": 55.4,
+    "avg": 57.0,
+    "max": 59.1
+   },
+   "cpu_mhz_avg": {
+    "min": 4810.0,
+    "avg": 4919.1,
+    "max": 5031.0
+   },
+   "cpu_mhz_max": {
+    "min": 4810.0,
+    "avg": 4921.1,
+    "max": 5031.0
+   },
+   "cpu_load": {
+    "min": 98.1,
+    "avg": 100.0,
+    "max": 100.0
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.7,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 38.0,
+    "avg": 39.0,
+    "max": 40.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.0,
+    "max": 6.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 603.5,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 20.0,
+    "avg": 25.9,
+    "max": 33.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1126.0,
+    "avg": 1126.0,
+    "max": 1126.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 38.0,
+    "avg": 38.4,
+    "max": 39.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.1,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 33.9,
+    "avg": 33.9,
+    "max": 33.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 28.9,
+    "max": 28.9
+   },
+   "dimm0_temp": {
+    "min": 28.2,
+    "avg": 28.2,
+    "max": 28.2
+   },
+   "dimm1_temp": {
+    "min": 26.5,
+    "avg": 26.6,
+    "max": 26.8
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.0
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.8
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.0
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.8
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "mem": {
+   "cpu_temp": {
+    "min": 49.4,
+    "avg": 56.7,
+    "max": 64.8
+   },
+   "cpu_ccd_max": {
+    "min": 42.6,
+    "avg": 54.3,
+    "max": 64.8
+   },
+   "cpu_mhz_avg": {
+    "min": 914.0,
+    "avg": 4428.9,
+    "max": 5546.0
+   },
+   "cpu_mhz_max": {
+    "min": 4637.0,
+    "avg": 5180.0,
+    "max": 5565.0
+   },
+   "cpu_load": {
+    "min": 6.5,
+    "avg": 83.6,
+    "max": 100.0
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.5,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 38.0,
+    "avg": 38.9,
+    "max": 40.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.1,
+    "max": 6.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 605.7,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 21.0,
+    "avg": 26.1,
+    "max": 35.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1126.0,
+    "avg": 1126.0,
+    "max": 1126.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 36.0,
+    "avg": 38.0,
+    "max": 39.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 33.9,
+    "avg": 33.9,
+    "max": 33.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 28.9,
+    "max": 28.9
+   },
+   "dimm0_temp": {
+    "min": 28.2,
+    "avg": 28.6,
+    "max": 29.8
+   },
+   "dimm1_temp": {
+    "min": 26.5,
+    "avg": 26.9,
+    "max": 28.2
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.6
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.9
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.6
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.9
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "disk_nvme0n1_seqwrite": {
+   "cpu_temp": {
+    "min": 38.9,
+    "avg": 40.3,
+    "max": 48.6
+   },
+   "cpu_ccd_max": {
+    "min": 29.2,
+    "avg": 31.0,
+    "max": 34.6
+   },
+   "cpu_mhz_avg": {
+    "min": 1034.0,
+    "avg": 1267.8,
+    "max": 1741.0
+   },
+   "cpu_mhz_max": {
+    "min": 3800.0,
+    "avg": 5531.3,
+    "max": 5588.0
+   },
+   "cpu_load": {
+    "min": 0.4,
+    "avg": 1.4,
+    "max": 62.0
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.5,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 38.0,
+    "avg": 38.6,
+    "max": 40.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.0,
+    "max": 5.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 598.4,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 20.0,
+    "avg": 25.7,
+    "max": 32.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1111.0,
+    "avg": 1120.7,
+    "max": 1126.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 34.0,
+    "avg": 35.4,
+    "max": 37.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 33.9,
+    "avg": 39.5,
+    "max": 41.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 28.9,
+    "max": 28.9
+   },
+   "dimm0_temp": {
+    "min": 28.8,
+    "avg": 29.0,
+    "max": 30.0
+   },
+   "dimm1_temp": {
+    "min": 27.2,
+    "avg": 27.3,
+    "max": 28.2
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 365.3,
+    "avg": 3012.9,
+    "max": 3096.7
+   },
+   "disk_nvme0n1_busy": {
+    "min": 14.1,
+    "avg": 98.9,
+    "max": 100.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.6
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.5
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 365.3,
+    "avg": 3012.9,
+    "max": 3096.7
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 14.1,
+    "avg": 98.9,
+    "max": 100.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.6
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.5
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.2
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.2
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "disk_nvme0n1_seqread": {
+   "cpu_temp": {
+    "min": 38.9,
+    "avg": 38.9,
+    "max": 38.9
+   },
+   "cpu_ccd_max": {
+    "min": 29.9,
+    "avg": 30.7,
+    "max": 31.4
+   },
+   "cpu_mhz_avg": {
+    "min": 1062.0,
+    "avg": 1217.9,
+    "max": 1701.0
+   },
+   "cpu_mhz_max": {
+    "min": 5555.0,
+    "avg": 5563.9,
+    "max": 5577.0
+   },
+   "cpu_load": {
+    "min": 0.4,
+    "avg": 0.5,
+    "max": 1.4
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.4,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 38.0,
+    "avg": 38.3,
+    "max": 40.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.0,
+    "max": 4.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 592.9,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 21.0,
+    "avg": 26.0,
+    "max": 37.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1111.0,
+    "avg": 1111.0,
+    "max": 1111.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 34.0,
+    "avg": 34.9,
+    "max": 35.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 41.9,
+    "avg": 42.7,
+    "max": 43.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 28.9,
+    "max": 28.9
+   },
+   "dimm0_temp": {
+    "min": 28.8,
+    "avg": 28.8,
+    "max": 28.8
+   },
+   "dimm1_temp": {
+    "min": 27.0,
+    "avg": 27.2,
+    "max": 27.2
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 2793.5,
+    "avg": 3669.3,
+    "max": 3702.2
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 75.7,
+    "avg": 99.2,
+    "max": 100.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.9
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 2793.5,
+    "avg": 3669.3,
+    "max": 3702.2
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 75.7,
+    "avg": 99.2,
+    "max": 100.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.9
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "disk_nvme0n1_randread": {
+   "cpu_temp": {
+    "min": 39.4,
+    "avg": 40.7,
+    "max": 41.6
+   },
+   "cpu_ccd_max": {
+    "min": 38.0,
+    "avg": 40.0,
+    "max": 41.2
+   },
+   "cpu_mhz_avg": {
+    "min": 1086.0,
+    "avg": 1519.8,
+    "max": 2125.0
+   },
+   "cpu_mhz_max": {
+    "min": 5558.0,
+    "avg": 5563.1,
+    "max": 5581.0
+   },
+   "cpu_load": {
+    "min": 2.2,
+    "avg": 2.5,
+    "max": 2.7
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.5,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 38.0,
+    "avg": 38.0,
+    "max": 38.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.0,
+    "max": 4.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 603.5,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 21.0,
+    "avg": 26.1,
+    "max": 33.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1111.0,
+    "avg": 1111.0,
+    "max": 1111.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 34.0,
+    "avg": 35.0,
+    "max": 36.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 41.9,
+    "avg": 42.4,
+    "max": 43.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 28.9,
+    "max": 28.9
+   },
+   "dimm0_temp": {
+    "min": 28.5,
+    "avg": 28.6,
+    "max": 28.8
+   },
+   "dimm1_temp": {
+    "min": 27.0,
+    "avg": 27.1,
+    "max": 27.2
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 981.4,
+    "avg": 1000.1,
+    "max": 1268.7
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 61.2,
+    "avg": 98.7,
+    "max": 100.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.8
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.2
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 981.4,
+    "avg": 1000.1,
+    "max": 1268.7
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 61.2,
+    "avg": 98.7,
+    "max": 100.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.8
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 1.2
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 1.9,
+    "max": 3.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "disk_nvme0n1_randwrite": {
+   "cpu_temp": {
+    "min": 41.1,
+    "avg": 41.8,
+    "max": 42.5
+   },
+   "cpu_ccd_max": {
+    "min": 30.1,
+    "avg": 38.8,
+    "max": 43.6
+   },
+   "cpu_mhz_avg": {
+    "min": 1251.0,
+    "avg": 1693.6,
+    "max": 2165.0
+   },
+   "cpu_mhz_max": {
+    "min": 4388.0,
+    "avg": 5506.3,
+    "max": 5582.0
+   },
+   "cpu_load": {
+    "min": 2.8,
+    "avg": 4.1,
+    "max": 4.5
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.5,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 38.0,
+    "avg": 38.2,
+    "max": 39.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.1,
+    "max": 4.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 619.1,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 21.0,
+    "avg": 26.4,
+    "max": 35.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1111.0,
+    "avg": 1111.0,
+    "max": 1111.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 34.0,
+    "avg": 35.0,
+    "max": 36.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 40.9,
+    "avg": 41.3,
+    "max": 41.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 28.9,
+    "max": 28.9
+   },
+   "dimm0_temp": {
+    "min": 28.2,
+    "avg": 28.3,
+    "max": 28.5
+   },
+   "dimm1_temp": {
+    "min": 26.8,
+    "avg": 27.0,
+    "max": 27.0
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 20.2,
+    "max": 625.6
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 1398.9,
+    "max": 1549.8
+   },
+   "disk_nvme0n1_busy": {
+    "min": 63.3,
+    "avg": 97.7,
+    "max": 99.6
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.0
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.5
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 20.2,
+    "max": 625.6
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 1398.9,
+    "max": 1549.8
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 63.3,
+    "avg": 97.5,
+    "max": 99.4
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.0
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.5
+   },
+   "psi_cpu": {
+    "min": 0.2,
+    "avg": 1.0,
+    "max": 3.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "disk_nvme1n1_seqwrite": {
+   "cpu_temp": {
+    "min": 41.1,
+    "avg": 41.9,
+    "max": 43.4
+   },
+   "cpu_ccd_max": {
+    "min": 33.2,
+    "avg": 35.8,
+    "max": 51.1
+   },
+   "cpu_mhz_avg": {
+    "min": 3703.0,
+    "avg": 4487.6,
+    "max": 5564.0
+   },
+   "cpu_mhz_max": {
+    "min": 5566.0,
+    "avg": 5571.6,
+    "max": 5595.0
+   },
+   "cpu_load": {
+    "min": 0.5,
+    "avg": 5.1,
+    "max": 9.3
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 36.0,
+    "avg": 37.5,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 34.0,
+    "avg": 38.4,
+    "max": 40.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 1.9,
+    "max": 4.0
+   },
+   "gpu0_mclk": {
+    "min": 96.0,
+    "avg": 600.0,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 8.0,
+    "avg": 25.5,
+    "max": 32.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1111.0,
+    "avg": 1111.0,
+    "max": 1111.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 35.0,
+    "avg": 36.1,
+    "max": 37.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 35.9,
+    "avg": 37.8,
+    "max": 40.9
+   },
+   "nvme1n1_temp": {
+    "min": 28.9,
+    "avg": 44.1,
+    "max": 53.9
+   },
+   "dimm0_temp": {
+    "min": 28.2,
+    "avg": 28.7,
+    "max": 28.8
+   },
+   "dimm1_temp": {
+    "min": 26.8,
+    "avg": 27.3,
+    "max": 27.5
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.4,
+    "max": 33.8
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 3.2
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 1432.4,
+    "avg": 1770.5,
+    "max": 3742.7
+   },
+   "disk_nvme1n1_busy": {
+    "min": 59.2,
+    "avg": 99.5,
+    "max": 100.0
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.4,
+    "max": 33.8
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 3.2
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 1432.4,
+    "avg": 1770.5,
+    "max": 3742.7
+   },
+   "disk_dm-0_busy": {
+    "min": 59.2,
+    "avg": 99.5,
+    "max": 100.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "disk_nvme1n1_seqread": {
+   "cpu_temp": {
+    "min": 42.6,
+    "avg": 45.6,
+    "max": 47.6
+   },
+   "cpu_ccd_max": {
+    "min": 35.4,
+    "avg": 41.8,
+    "max": 46.2
+   },
+   "cpu_mhz_avg": {
+    "min": 3035.0,
+    "avg": 4742.0,
+    "max": 5557.0
+   },
+   "cpu_mhz_max": {
+    "min": 5263.0,
+    "avg": 5555.6,
+    "max": 5588.0
+   },
+   "cpu_load": {
+    "min": 8.2,
+    "avg": 41.6,
+    "max": 66.0
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.3,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 37.0,
+    "avg": 38.1,
+    "max": 39.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.0,
+    "max": 4.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 603.5,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 21.0,
+    "avg": 26.1,
+    "max": 30.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1111.0,
+    "avg": 1111.0,
+    "max": 1111.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 36.0,
+    "avg": 37.0,
+    "max": 38.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 35.9,
+    "avg": 35.9,
+    "max": 35.9
+   },
+   "nvme1n1_temp": {
+    "min": 53.9,
+    "avg": 56.5,
+    "max": 58.9
+   },
+   "dimm0_temp": {
+    "min": 28.8,
+    "avg": 29.1,
+    "max": 29.2
+   },
+   "dimm1_temp": {
+    "min": 27.5,
+    "avg": 27.8,
+    "max": 28.0
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 1035.8,
+    "avg": 5771.9,
+    "max": 6678.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 23.4,
+    "max": 669.5
+   },
+   "disk_nvme1n1_busy": {
+    "min": 63.9,
+    "avg": 98.7,
+    "max": 100.0
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 1035.8,
+    "avg": 5771.9,
+    "max": 6677.2
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 23.4,
+    "max": 669.5
+   },
+   "disk_dm-0_busy": {
+    "min": 63.9,
+    "avg": 98.8,
+    "max": 100.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.3,
+    "max": 0.8
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "disk_nvme1n1_randread": {
+   "cpu_temp": {
+    "min": 46.0,
+    "avg": 60.1,
+    "max": 61.4
+   },
+   "cpu_ccd_max": {
+    "min": 42.1,
+    "avg": 59.4,
+    "max": 61.5
+   },
+   "cpu_mhz_avg": {
+    "min": 1601.0,
+    "avg": 3953.1,
+    "max": 4903.0
+   },
+   "cpu_mhz_max": {
+    "min": 5540.0,
+    "avg": 5553.2,
+    "max": 5574.0
+   },
+   "cpu_load": {
+    "min": 8.9,
+    "avg": 11.4,
+    "max": 40.2
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.5,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 38.0,
+    "avg": 38.2,
+    "max": 40.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.3,
+    "max": 6.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 608.9,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 21.0,
+    "avg": 26.2,
+    "max": 34.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1111.0,
+    "avg": 1111.0,
+    "max": 1111.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 37.0,
+    "avg": 37.5,
+    "max": 38.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 34.9,
+    "avg": 35.4,
+    "max": 35.9
+   },
+   "nvme1n1_temp": {
+    "min": 57.9,
+    "avg": 58.4,
+    "max": 58.9
+   },
+   "dimm0_temp": {
+    "min": 29.0,
+    "avg": 29.2,
+    "max": 29.2
+   },
+   "dimm1_temp": {
+    "min": 27.8,
+    "avg": 27.9,
+    "max": 28.0
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 1167.1,
+    "avg": 1572.5,
+    "max": 4660.1
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.3
+   },
+   "disk_nvme1n1_busy": {
+    "min": 80.1,
+    "avg": 98.7,
+    "max": 100.0
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 1167.1,
+    "avg": 1572.5,
+    "max": 4660.1
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.3
+   },
+   "disk_dm-0_busy": {
+    "min": 80.3,
+    "avg": 98.7,
+    "max": 100.0
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "disk_nvme1n1_randwrite": {
+   "cpu_temp": {
+    "min": 59.5,
+    "avg": 61.3,
+    "max": 65.2
+   },
+   "cpu_ccd_max": {
+    "min": 37.8,
+    "avg": 56.4,
+    "max": 64.8
+   },
+   "cpu_mhz_avg": {
+    "min": 4579.0,
+    "avg": 5243.6,
+    "max": 5564.0
+   },
+   "cpu_mhz_max": {
+    "min": 5502.0,
+    "avg": 5549.0,
+    "max": 5836.0
+   },
+   "cpu_load": {
+    "min": 11.5,
+    "avg": 15.3,
+    "max": 18.2
+   },
+   "gpu0_edge": {
+    "min": 31.0,
+    "avg": 31.0,
+    "max": 31.0
+   },
+   "gpu0_junction": {
+    "min": 37.0,
+    "avg": 37.7,
+    "max": 38.0
+   },
+   "gpu0_mem": {
+    "min": 38.0,
+    "avg": 38.8,
+    "max": 40.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.1,
+    "max": 4.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 629.3,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 20.0,
+    "avg": 26.4,
+    "max": 30.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1111.0,
+    "avg": 1111.0,
+    "max": 1111.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 37.0,
+    "avg": 37.6,
+    "max": 38.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 34.9,
+    "avg": 34.9,
+    "max": 34.9
+   },
+   "nvme1n1_temp": {
+    "min": 53.9,
+    "avg": 55.7,
+    "max": 57.9
+   },
+   "dimm0_temp": {
+    "min": 29.0,
+    "avg": 29.2,
+    "max": 29.5
+   },
+   "dimm1_temp": {
+    "min": 27.8,
+    "avg": 28.0,
+    "max": 28.0
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 9.2,
+    "max": 284.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 249.2,
+    "avg": 590.6,
+    "max": 1286.7
+   },
+   "disk_nvme1n1_busy": {
+    "min": 60.7,
+    "avg": 82.4,
+    "max": 98.7
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 9.2,
+    "max": 284.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 249.2,
+    "avg": 590.6,
+    "max": 1286.7
+   },
+   "disk_dm-0_busy": {
+    "min": 60.7,
+    "avg": 95.8,
+    "max": 99.4
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.2
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 6.3,
+    "max": 18.1
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "gpu_graphics": {
+   "cpu_temp": {
+    "min": 41.0,
+    "avg": 44.6,
+    "max": 63.9
+   },
+   "cpu_ccd_max": {
+    "min": 32.0,
+    "avg": 37.9,
+    "max": 64.2
+   },
+   "cpu_mhz_avg": {
+    "min": 805.0,
+    "avg": 2616.6,
+    "max": 5112.0
+   },
+   "cpu_mhz_max": {
+    "min": 3800.0,
+    "avg": 5566.6,
+    "max": 5650.0
+   },
+   "cpu_load": {
+    "min": 0.3,
+    "avg": 1.7,
+    "max": 20.5
+   },
+   "gpu0_edge": {
+    "min": 32.0,
+    "avg": 51.9,
+    "max": 59.0
+   },
+   "gpu0_junction": {
+    "min": 40.0,
+    "avg": 69.4,
+    "max": 83.0
+   },
+   "gpu0_mem": {
+    "min": 35.0,
+    "avg": 58.9,
+    "max": 66.0
+   },
+   "gpu0_sclk": {
+    "min": 33.0,
+    "avg": 2282.9,
+    "max": 2736.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 1133.8,
+    "max": 1218.0
+   },
+   "gpu0_power_w": {
+    "min": 29.0,
+    "avg": 168.1,
+    "max": 241.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 1087.7,
+    "max": 1766.0
+   },
+   "gpu0_busy": {
+    "min": 2.0,
+    "avg": 91.8,
+    "max": 100.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1114.0,
+    "avg": 2923.8,
+    "max": 4134.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 36.0,
+    "avg": 38.4,
+    "max": 41.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 34.9,
+    "avg": 38.4,
+    "max": 41.9
+   },
+   "nvme1n1_temp": {
+    "min": 30.9,
+    "avg": 37.3,
+    "max": 53.9
+   },
+   "dimm0_temp": {
+    "min": 28.8,
+    "avg": 31.8,
+    "max": 35.0
+   },
+   "dimm1_temp": {
+    "min": 16.0,
+    "avg": 30.2,
+    "max": 33.5
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 20.7
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 2.5
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 20.7
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 2.5
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.4
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.3,
+    "max": 32.7
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "gpu_compute": {
+   "cpu_temp": {
+    "min": 42.2,
+    "avg": 44.5,
+    "max": 53.0
+   },
+   "cpu_ccd_max": {
+    "min": 32.0,
+    "avg": 33.5,
+    "max": 42.6
+   },
+   "cpu_mhz_avg": {
+    "min": 605.0,
+    "avg": 1245.1,
+    "max": 2470.0
+   },
+   "cpu_mhz_max": {
+    "min": 605.0,
+    "avg": 4790.4,
+    "max": 5573.0
+   },
+   "cpu_load": {
+    "min": 0.2,
+    "avg": 0.6,
+    "max": 5.9
+   },
+   "gpu0_edge": {
+    "min": 45.0,
+    "avg": 54.7,
+    "max": 58.0
+   },
+   "gpu0_junction": {
+    "min": 54.0,
+    "avg": 81.1,
+    "max": 90.0
+   },
+   "gpu0_mem": {
+    "min": 54.0,
+    "avg": 58.7,
+    "max": 68.0
+   },
+   "gpu0_sclk": {
+    "min": 1341.0,
+    "avg": 2497.6,
+    "max": 2718.0
+   },
+   "gpu0_mclk": {
+    "min": 772.0,
+    "avg": 984.4,
+    "max": 1218.0
+   },
+   "gpu0_power_w": {
+    "min": 50.0,
+    "avg": 194.1,
+    "max": 213.0
+   },
+   "gpu0_fan": {
+    "min": 1516.0,
+    "avg": 1876.6,
+    "max": 2117.0
+   },
+   "gpu0_busy": {
+    "min": 43.0,
+    "avg": 96.2,
+    "max": 100.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1288.0,
+    "avg": 1484.7,
+    "max": 2191.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 38.0,
+    "avg": 38.5,
+    "max": 39.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 41.9,
+    "avg": 41.9,
+    "max": 41.9
+   },
+   "nvme1n1_temp": {
+    "min": 38.9,
+    "avg": 39.3,
+    "max": 39.9
+   },
+   "dimm0_temp": {
+    "min": 35.0,
+    "avg": 35.0,
+    "max": 35.2
+   },
+   "dimm1_temp": {
+    "min": 33.2,
+    "avg": 33.3,
+    "max": 33.5
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.0
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.9
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.0
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.9
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "gpu_sustained": {
+   "cpu_temp": {
+    "min": 41.9,
+    "avg": 42.5,
+    "max": 46.0
+   },
+   "cpu_ccd_max": {
+    "min": 33.0,
+    "avg": 34.1,
+    "max": 40.5
+   },
+   "cpu_mhz_avg": {
+    "min": 1226.0,
+    "avg": 2167.8,
+    "max": 4941.0
+   },
+   "cpu_mhz_max": {
+    "min": 5533.0,
+    "avg": 5571.9,
+    "max": 5600.0
+   },
+   "cpu_load": {
+    "min": 0.3,
+    "avg": 0.6,
+    "max": 20.1
+   },
+   "gpu0_edge": {
+    "min": 44.0,
+    "avg": 56.5,
+    "max": 59.0
+   },
+   "gpu0_junction": {
+    "min": 51.0,
+    "avg": 76.2,
+    "max": 79.0
+   },
+   "gpu0_mem": {
+    "min": 56.0,
+    "avg": 65.4,
+    "max": 70.0
+   },
+   "gpu0_sclk": {
+    "min": 1353.0,
+    "avg": 1809.8,
+    "max": 1848.0
+   },
+   "gpu0_mclk": {
+    "min": 772.0,
+    "avg": 1007.6,
+    "max": 1218.0
+   },
+   "gpu0_power_w": {
+    "min": 50.0,
+    "avg": 210.3,
+    "max": 217.0
+   },
+   "gpu0_fan": {
+    "min": 1370.0,
+    "avg": 1482.2,
+    "max": 2030.0
+   },
+   "gpu0_busy": {
+    "min": 27.0,
+    "avg": 99.7,
+    "max": 100.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1104.0,
+    "avg": 1258.4,
+    "max": 1281.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 37.0,
+    "avg": 38.4,
+    "max": 40.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 40.9,
+    "avg": 41.3,
+    "max": 41.9
+   },
+   "nvme1n1_temp": {
+    "min": 37.9,
+    "avg": 38.9,
+    "max": 39.9
+   },
+   "dimm0_temp": {
+    "min": 34.5,
+    "avg": 34.9,
+    "max": 35.2
+   },
+   "dimm1_temp": {
+    "min": 32.8,
+    "avg": 33.1,
+    "max": 33.5
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.6
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.1
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.6
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.1
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.4
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "net_local": {
+   "cpu_temp": {
+    "min": 43.0,
+    "avg": 59.0,
+    "max": 65.2
+   },
+   "cpu_ccd_max": {
+    "min": 32.0,
+    "avg": 55.7,
+    "max": 67.6
+   },
+   "cpu_mhz_avg": {
+    "min": 605.0,
+    "avg": 2342.7,
+    "max": 4798.0
+   },
+   "cpu_mhz_max": {
+    "min": 605.0,
+    "avg": 5134.2,
+    "max": 5560.0
+   },
+   "cpu_load": {
+    "min": 0.2,
+    "avg": 16.5,
+    "max": 41.6
+   },
+   "gpu0_edge": {
+    "min": 41.0,
+    "avg": 43.2,
+    "max": 52.0
+   },
+   "gpu0_junction": {
+    "min": 49.0,
+    "avg": 50.6,
+    "max": 59.0
+   },
+   "gpu0_mem": {
+    "min": 50.0,
+    "avg": 54.4,
+    "max": 64.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.9,
+    "max": 59.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 589.9,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 22.0,
+    "avg": 26.7,
+    "max": 32.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 365.5,
+    "max": 1384.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 3.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1104.0,
+    "avg": 1121.1,
+    "max": 1123.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 38.0,
+    "avg": 39.3,
+    "max": 41.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 0.1
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 41.9,
+    "avg": 41.9,
+    "max": 41.9
+   },
+   "nvme1n1_temp": {
+    "min": 36.9,
+    "avg": 38.6,
+    "max": 40.9
+   },
+   "dimm0_temp": {
+    "min": 34.2,
+    "avg": 34.7,
+    "max": 34.8
+   },
+   "dimm1_temp": {
+    "min": 32.8,
+    "avg": 32.9,
+    "max": 33.0
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.8
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.4
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.8
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.4
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.6,
+    "max": 1.6
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  },
+  "cooldown": {
+   "cpu_temp": {
+    "min": 40.0,
+    "avg": 43.1,
+    "max": 62.1
+   },
+   "cpu_ccd_max": {
+    "min": 29.2,
+    "avg": 30.3,
+    "max": 32.5
+   },
+   "cpu_mhz_avg": {
+    "min": 605.0,
+    "avg": 1271.5,
+    "max": 2829.0
+   },
+   "cpu_mhz_max": {
+    "min": 605.0,
+    "avg": 3644.9,
+    "max": 5565.0
+   },
+   "cpu_load": {
+    "min": 0.2,
+    "avg": 0.4,
+    "max": 1.8
+   },
+   "gpu0_edge": {
+    "min": 39.0,
+    "avg": 40.1,
+    "max": 41.0
+   },
+   "gpu0_junction": {
+    "min": 46.0,
+    "avg": 47.3,
+    "max": 49.0
+   },
+   "gpu0_mem": {
+    "min": 48.0,
+    "avg": 49.7,
+    "max": 52.0
+   },
+   "gpu0_sclk": {
+    "min": 1.0,
+    "avg": 2.0,
+    "max": 4.0
+   },
+   "gpu0_mclk": {
+    "min": 456.0,
+    "avg": 614.0,
+    "max": 772.0
+   },
+   "gpu0_power_w": {
+    "min": 21.0,
+    "avg": 26.7,
+    "max": 31.0
+   },
+   "gpu0_fan": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu0_vram_mb": {
+    "min": 1123.0,
+    "avg": 1123.0,
+    "max": 1123.0
+   },
+   "gpu0_pcie_gts": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu0_pcie_width": {
+    "min": 16.0,
+    "avg": 16.0,
+    "max": 16.0
+   },
+   "gpu1_edge": {
+    "min": 35.0,
+    "avg": 36.5,
+    "max": 38.0
+   },
+   "gpu1_sclk": {
+    "min": 600.0,
+    "avg": 600.0,
+    "max": 600.0
+   },
+   "gpu1_power_w": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "gpu1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "nvme0n1_temp": {
+    "min": 39.9,
+    "avg": 41.0,
+    "max": 41.9
+   },
+   "nvme1n1_temp": {
+    "min": 34.9,
+    "avg": 35.6,
+    "max": 36.9
+   },
+   "dimm0_temp": {
+    "min": 32.8,
+    "avg": 33.5,
+    "max": 34.2
+   },
+   "dimm1_temp": {
+    "min": 31.2,
+    "avg": 32.0,
+    "max": 32.5
+   },
+   "disk_nvme0n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme1n1_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.7
+   },
+   "disk_nvme1n1_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.7
+   },
+   "disk_nvme0n1p1_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_wmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_nvme0n1p1_busy": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_rmbs": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "disk_dm-0_wmbs": {
+    "min": 0.0,
+    "avg": 0.1,
+    "max": 2.7
+   },
+   "disk_dm-0_busy": {
+    "min": 0.0,
+    "avg": 0.2,
+    "max": 1.7
+   },
+   "psi_cpu": {
+    "min": 0.0,
+    "avg": 0.3,
+    "max": 1.6
+   },
+   "psi_mem": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "psi_io": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_in_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   },
+   "swap_out_ps": {
+    "min": 0.0,
+    "avg": 0.0,
+    "max": 0.0
+   }
+  }
+ },
+ "columns": [
+  "t",
+  "time",
+  "phase",
+  "cpu_temp",
+  "cpu_ccd_max",
+  "cpu_mhz_avg",
+  "cpu_mhz_max",
+  "cpu_load",
+  "gpu0_edge",
+  "gpu0_junction",
+  "gpu0_mem",
+  "gpu0_sclk",
+  "gpu0_mclk",
+  "gpu0_power_w",
+  "gpu0_fan",
+  "gpu0_busy",
+  "gpu0_vram_mb",
+  "gpu0_pcie_gts",
+  "gpu0_pcie_width",
+  "gpu1_edge",
+  "gpu1_sclk",
+  "gpu1_power_w",
+  "gpu1_busy",
+  "nvme0n1_temp",
+  "nvme1n1_temp",
+  "dimm0_temp",
+  "dimm1_temp",
+  "disk_nvme0n1_rmbs",
+  "disk_nvme0n1_wmbs",
+  "disk_nvme0n1_busy",
+  "disk_nvme1n1_rmbs",
+  "disk_nvme1n1_wmbs",
+  "disk_nvme1n1_busy",
+  "disk_nvme0n1p1_rmbs",
+  "disk_nvme0n1p1_wmbs",
+  "disk_nvme0n1p1_busy",
+  "disk_dm-0_rmbs",
+  "disk_dm-0_wmbs",
+  "disk_dm-0_busy",
+  "psi_cpu",
+  "psi_mem",
+  "psi_io",
+  "swap_in_ps",
+  "swap_out_ps"
+ ],
+ "previous_run": "2026-11-29 22:58:05",
+ "comparison": {
+  "idle|sensors|CPU temp (avg)": {
+   "prev": 38.147,
+   "delta_pct": -0.4
+  },
+  "idle|sensors|GPU hotspot (avg)": {
+   "prev": 33.117,
+   "delta_pct": 9.5
+  },
+  "idle|sensors|GPU edge (avg)": {
+   "prev": 27.567,
+   "delta_pct": 8.7
+  },
+  "idle|sensors|CPU clock (avg)": {
+   "prev": 2016.183,
+   "delta_pct": 9.4
+  },
+  "idle|sensors|CPU load (avg)": {
+   "prev": 0.777,
+   "delta_pct": -60.5,
+   "delta_pts": -0.47
+  },
+  "cooldown|sensors|CPU temp (end)": {
+   "prev": 38.1,
+   "changed": "not compared: settings changed (after net -> cpu,disk,gpu,mem,net)"
+  },
+  "cooldown|sensors|GPU hotspot (end)": {
+   "prev": 36.0,
+   "changed": "not compared: settings changed (after net -> cpu,disk,gpu,mem,net)"
+  },
+  "cooldown|sensors|GPU edge (end)": {
+   "prev": 29.05,
+   "changed": "not compared: settings changed (after net -> cpu,disk,gpu,mem,net)"
+  },
+  "cooldown|sensors|CPU clock (end)": {
+   "prev": 1687.85,
+   "changed": "not compared: settings changed (after net -> cpu,disk,gpu,mem,net)"
+  },
+  "cooldown|sensors|CPU load (end)": {
+   "prev": 0.615,
+   "changed": "not compared: settings changed (after net -> cpu,disk,gpu,mem,net)"
+  }
+ },
+ "plan": {
+  "mode": "full",
+  "cpu": {
+   "threads": 16,
+   "why": {
+    "threads": "all logical CPUs",
+    "cores": "physical cores (lscpu); used for per-core scaling efficiency",
+    "sysbench_secs": "full run",
+    "ycruncher_multi": "largest size whose ~4.7 B/digit fits in 45% of 21.3 GiB available RAM",
+    "ycruncher_single": "single-thread size, a few seconds",
+    "stress_secs": "long enough to heat-soak the cooler",
+    "stress_methods": "matrixprod is a steady FPU/cache heat load; 'all' then cycles every CPU stressor (full run)",
+    "stress_all_secs": "second pass with every stressor method"
+   },
+   "cores": 8,
+   "sysbench_secs": 30,
+   "ycruncher_multi": "1b",
+   "ycruncher_single": "25m",
+   "stress_secs": 300,
+   "stress_methods": [
+    "matrixprod",
+    "all"
+   ],
+   "stress_all_secs": 60
+  },
+  "mem": {
+   "stream_elements": 160000000,
+   "why": {
+    "stream_elements": "1221 MiB per array = 38x the 32 MiB L3, limited to 1/3 of available RAM",
+    "stream_reps": "best-of-N repetitions",
+    "sysbench_secs": "kept as a cross-check against STREAM",
+    "theoretical_gbs": "4800 MT/s x 8 bytes x 2 channels"
+   },
+   "stream_reps": 20,
+   "sysbench_secs": 20,
+   "theoretical_gbs": 76.8
+  },
+  "disk": {
+   "targets": [
+    {
+     "path": "/mnt/games",
+     "dev": "nvme0n1p1",
+     "disks": [
+      "nvme0n1"
+     ],
+     "why": "writable ext4 mount with 1706 GiB free",
+     "model": "KINGSTON SNV2S2000G"
+    },
+    {
+     "path": "/home/user/Work/sysbench-suite",
+     "dev": "dm-0",
+     "disks": [
+      "nvme1n1"
+     ],
+     "why": "writable btrfs mount with 750 GiB free",
+     "model": "Samsung SSD 990 PRO 1TB"
+    }
+   ],
+   "file_size": "16G",
+   "why": {
+    "file_size": "2x RAM (max 16 GiB) so the OS page cache and the drive's SLC cache can't hide the real write speed; trimmed to free space per drive",
+    "seqwrite_secs": "long sequential write exposes SLC-cache exhaustion",
+    "other_secs": "read / random phases"
+   },
+   "seqwrite_secs": 90,
+   "other_secs": 30
+  },
+  "gpu": {
+   "resolution": [
+    2560,
+    1440
+   ],
+   "why": {
+    "resolution": "native mode of the largest monitor on the benchmarked GPU",
+    "vkmark_size": "same as the monitor",
+    "gravitymark_modes": "every renderer this GPU supports (from vulkaninfo)",
+    "sustained_secs": "heat-soak length",
+    "clpeak_tests": "full run adds double/mixed precision, int8 dot product, matrix cores and PCIe transfer; runs on the benchmarked GPU only, through every API clpeak supports (Vulkan, OpenCL)"
+   },
+   "vkmark_size": [
+    2560,
+    1440
+   ],
+   "gravitymark_modes": [
+    {
+     "name": "vulkan",
+     "args": [
+      "-vk"
+     ],
+     "why": "Vulkan rasterisation"
+    },
+    {
+     "name": "vulkan-compute",
+     "args": [
+      "-vk",
+      "-raster",
+      "1"
+     ],
+     "why": "Vulkan compute-shader rasteriser"
+    },
+    {
+     "name": "vulkan-mesh",
+     "args": [
+      "-vk",
+      "-meshlet",
+      "1"
+     ],
+     "why": "VK_EXT_mesh_shader supported"
+    },
+    {
+     "name": "vulkan-rt",
+     "args": [
+      "-vk",
+      "-raytracing",
+      "1"
+     ],
+     "why": "hardware ray tracing supported"
+    },
+    {
+     "name": "opengl",
+     "args": [
+      "-gl"
+     ],
+     "why": "OpenGL path, for comparison with Vulkan"
+    }
+   ],
+   "sustained_secs": 300,
+   "clpeak_tests": [
+    "fp32",
+    "fp16",
+    "bandwidth",
+    "fp64",
+    "mixed",
+    "int8",
+    "matrix",
+    "transfer"
+   ]
+  },
+  "net": {
+   "interfaces": [
+    "enp14s0",
+    "wlp15s0"
+   ],
+   "why": {
+    "interfaces": "physical network adapters (virtual bridges / lo excluded)",
+    "default_iface": "lowest-metric default route (metric 100); also: wlp15s0 metric 600",
+    "gateway": "your router; the only machine the local test sends packets to (ping + ARP). Nothing goes past it",
+    "link_mbps": "negotiated speed of enp14s0",
+    "tcp_max_mbps": "best possible TCP throughput on that link after Ethernet/IP/TCP overhead",
+    "gateway_pings": "LAN latency / jitter / loss samples (0.2 s apart)",
+    "loopback_secs": "iperf3 against a private server on 127.0.0.1: the kernel network stack's own speed limit",
+    "loopback_streams": "single connection, then parallel streams (full run)",
+    "loopback_udp": "UDP flood on loopback: shows socket buffer overflows (full run)",
+    "netem_rtts": "emulated round-trip times for the latency test (needs consent + root): can TCP's buffers fill your link over a long-distance connection?",
+    "netem_secs": "per emulated latency"
+   },
+   "default_iface": "enp14s0",
+   "gateway": "192.0.2.3",
+   "link_mbps": 1000,
+   "tcp_max_mbps": 941,
+   "wireless": false,
+   "other_routes": [
+    {
+     "gateway": "192.0.2.3",
+     "dev": "wlp15s0",
+     "metric": 600
+    }
+   ],
+   "gateway_pings": 50,
+   "loopback_secs": 15,
+   "loopback_streams": [
+    1,
+    4
+   ],
+   "loopback_udp": true,
+   "netem_rtts": [
+    20,
+    50
+   ],
+   "netem_secs": 15,
+   "consent": {
+    "nic_selftest": "no - not offered: no adapter's driver supports the ethtool self-test",
+    "netem": "yes - you agreed at the start of the run"
+   }
+  }
+ },
+ "crosschecks": [
+  {
+   "quantity": "Memory bandwidth",
+   "unit": "GB/s",
+   "sources": [
+    {
+     "tool": "STREAM-style",
+     "metric": "Triad",
+     "value": 38.62,
+     "rank": 1,
+     "trust": "STREAM-style streams arrays much larger than the CPU caches (1221 MiB each), so it measures real DRAM traffic; reads and writes mixed",
+     "phase": "mem",
+     "note": null,
+     "unit": "GB/s",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "STREAM-style",
+     "metric": "Copy",
+     "value": 34.33,
+     "rank": 2,
+     "trust": "STREAM-style streams arrays much larger than the CPU caches (1221 MiB each), so it measures real DRAM traffic; reads and writes mixed",
+     "phase": "mem",
+     "note": null,
+     "unit": "GB/s",
+     "impossible": false,
+     "vs_reference_pct": -11.1
+    },
+    {
+     "tool": "sysbench",
+     "metric": "write bandwidth",
+     "value": 79.77,
+     "rank": 5,
+     "trust": "sysbench memory (fixed 1 MiB block, before 0.4.1)",
+     "phase": "mem",
+     "note": "re-reads a small shared buffer, so it mostly measures CPU cache",
+     "unit": "GB/s",
+     "impossible": false,
+     "vs_reference_pct": 106.6
+    },
+    {
+     "tool": "sysbench",
+     "metric": "read bandwidth",
+     "value": 901.9,
+     "rank": 6,
+     "trust": "sysbench memory (fixed 1 MiB block, before 0.4.1)",
+     "phase": "mem",
+     "note": "11.7x the 76.8 GB/s ceiling - not physically possible for this hardware; re-reads a small shared buffer, so it mostly measures CPU cache",
+     "unit": "GB/s",
+     "impossible": true,
+     "vs_reference_pct": 2235.3
+    }
+   ],
+   "reference": "STREAM-style",
+   "spread_pct": 2235.3,
+   "threshold_pct": 35,
+   "ceiling": {
+    "value": 76.8,
+    "assumed": false,
+    "why": "4800 MT/s x 8 bytes x 2 channels = 76.8 GB/s theoretical peak"
+   },
+   "severity": "warning",
+   "verdict": "Trust STREAM-style (STREAM-style streams arrays much larger than the CPU caches (1221 MiB each), so it measures real DRAM traffic; reads and writes mixed). sysbench read bandwidth = 901.9 GB/s is 12x over the ceiling (4800 MT/s x 8 bytes x 2 channels = 76.8 GB/s theoretical peak). Quote the STREAM-style number for RAM bandwidth; sysbench memory is kept only for comparison."
+  },
+  {
+   "quantity": "CPU multi-core scaling (per physical core)",
+   "unit": "%",
+   "sources": [
+    {
+     "tool": "sysbench",
+     "metric": "per-core scaling",
+     "value": 102.2,
+     "rank": 1,
+     "trust": "prime-number loop, pure integer ALU work",
+     "phase": "cpu_multi",
+     "note": null,
+     "unit": "%",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "7zip",
+     "metric": "per-core scaling",
+     "value": 129.01,
+     "rank": 2,
+     "trust": "compression/decompression, cache and branch heavy (benefits most from SMT)",
+     "phase": "cpu_multi",
+     "note": null,
+     "unit": "%",
+     "impossible": false,
+     "vs_reference_pct": 26.2
+    }
+   ],
+   "reference": "sysbench",
+   "spread_pct": 0.0,
+   "threshold_pct": 0,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "100% = each physical core adds one full single-thread's worth of work; anything above 100% is the SMT (hyper-threading) bonus. Workloads differ in how much SMT helps - integer loops (sysbench) gain little, cache/branch-heavy code (7-Zip) gains a lot - so these are expected to differ and neither is wrong."
+  },
+  {
+   "quantity": "CPU all-core clock (CPU sustained load (300 s, stress-ng))",
+   "unit": "MHz",
+   "sources": [
+    {
+     "tool": "turbostat",
+     "metric": "busy clock avg",
+     "value": 4996.72,
+     "rank": 1,
+     "trust": "reads APERF/MPERF counters, only busy cycles",
+     "phase": "cpu_sustained",
+     "note": null,
+     "unit": "MHz",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "sensors",
+     "metric": "cpufreq average",
+     "value": 5000.0,
+     "rank": 2,
+     "trust": "kernel cpufreq average across cores",
+     "phase": "cpu_sustained",
+     "note": null,
+     "unit": "MHz",
+     "impossible": false,
+     "vs_reference_pct": 0.1
+    }
+   ],
+   "reference": "turbostat",
+   "spread_pct": 0.1,
+   "threshold_pct": 5,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 5% (largest gap 0.1%). Clock readings are consistent."
+  },
+  {
+   "quantity": "GPU peak edge temperature (sustained load)",
+   "unit": "\u00b0C",
+   "sources": [
+    {
+     "tool": "sensors",
+     "metric": "edge temp max (hwmon)",
+     "value": 59.0,
+     "rank": 1,
+     "trust": "amdgpu hwmon read by this script every second",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "\u00b0C",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "amdgpu_top",
+     "metric": "edge temp max",
+     "value": 59,
+     "rank": 2,
+     "trust": "SMU metrics table",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "\u00b0C",
+     "impossible": false,
+     "vs_reference_pct": 0.0
+    },
+    {
+     "tool": "furmark",
+     "metric": "max temperature",
+     "value": 59.0,
+     "rank": 3,
+     "trust": "FurMark's own GPU monitor plugin",
+     "phase": "gpu_sustained",
+     "note": "FurMark reports the edge sensor, not the hotter junction/hotspot",
+     "unit": "\u00b0C",
+     "impossible": false,
+     "vs_reference_pct": 0.0
+    }
+   ],
+   "reference": "sensors",
+   "spread_pct": 0.0,
+   "threshold_pct": 8,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 8% (largest gap 0.0%). Note: the junction (hotspot) sensor always reads higher than edge; throttling uses junction."
+  },
+  {
+   "quantity": "GPU peak core clock (sustained load)",
+   "unit": "MHz",
+   "sources": [
+    {
+     "tool": "sensors",
+     "metric": "core clock max (sysfs)",
+     "value": 1848.0,
+     "rank": 1,
+     "trust": "amdgpu pp_dpm_sclk / hwmon",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "MHz",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "amdgpu_top",
+     "metric": "GFX_SCLK max",
+     "value": 1856,
+     "rank": 2,
+     "trust": "SMU metrics table",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "MHz",
+     "impossible": false,
+     "vs_reference_pct": 0.4
+    },
+    {
+     "tool": "furmark",
+     "metric": "max core clock",
+     "value": 1836.0,
+     "rank": 3,
+     "trust": "FurMark's own GPU monitor plugin",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "MHz",
+     "impossible": false,
+     "vs_reference_pct": -0.6
+    }
+   ],
+   "reference": "sensors",
+   "spread_pct": 0.6,
+   "threshold_pct": 6,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 6% (largest gap 0.6%). Clock readings are consistent."
+  },
+  {
+   "quantity": "GPU peak board power (sustained load)",
+   "unit": "W",
+   "sources": [
+    {
+     "tool": "sensors",
+     "metric": "power max (hwmon)",
+     "value": 217.0,
+     "rank": 1,
+     "trust": "amdgpu hwmon power1_average/input",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "W",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "amdgpu_top",
+     "metric": "power max",
+     "value": 229,
+     "rank": 2,
+     "trust": "SMU metrics table",
+     "phase": "gpu_sustained",
+     "note": null,
+     "unit": "W",
+     "impossible": false,
+     "vs_reference_pct": 5.5
+    }
+   ],
+   "reference": "sensors",
+   "spread_pct": 5.5,
+   "threshold_pct": 10,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 10% (largest gap 5.5%). Power readings are consistent."
+  },
+  {
+   "quantity": "nvme0n1 sequential write",
+   "unit": "MB/s",
+   "sources": [
+    {
+     "tool": "fio",
+     "metric": "throughput",
+     "value": 3046.19,
+     "rank": 1,
+     "trust": "measured by the benchmark itself at the file level",
+     "phase": "disk_nvme0n1_seqwrite",
+     "note": null,
+     "unit": "MB/s",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "kernel",
+     "metric": "/proc/diskstats mean",
+     "value": 3159.21,
+     "rank": 2,
+     "trust": "bytes the drive actually transferred, per second",
+     "phase": "disk_nvme0n1_seqwrite",
+     "note": null,
+     "unit": "MB/s",
+     "impossible": false,
+     "vs_reference_pct": 3.7
+    }
+   ],
+   "reference": "fio",
+   "spread_pct": 3.7,
+   "threshold_pct": 20,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 20% (largest gap 3.7%). The drive moved as much data as fio reports."
+  },
+  {
+   "quantity": "nvme0n1 sequential read",
+   "unit": "MB/s",
+   "sources": [
+    {
+     "tool": "fio",
+     "metric": "throughput",
+     "value": 3699.07,
+     "rank": 1,
+     "trust": "measured by the benchmark itself at the file level",
+     "phase": "disk_nvme0n1_seqread",
+     "note": null,
+     "unit": "MB/s",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "kernel",
+     "metric": "/proc/diskstats mean",
+     "value": 3847.55,
+     "rank": 2,
+     "trust": "bytes the drive actually transferred, per second",
+     "phase": "disk_nvme0n1_seqread",
+     "note": null,
+     "unit": "MB/s",
+     "impossible": false,
+     "vs_reference_pct": 4.0
+    }
+   ],
+   "reference": "fio",
+   "spread_pct": 4.0,
+   "threshold_pct": 20,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 20% (largest gap 4.0%). The drive moved as much data as fio reports."
+  },
+  {
+   "quantity": "nvme1n1 sequential write",
+   "unit": "MB/s",
+   "sources": [
+    {
+     "tool": "fio",
+     "metric": "throughput",
+     "value": 1773.73,
+     "rank": 1,
+     "trust": "measured by the benchmark itself at the file level",
+     "phase": "disk_nvme1n1_seqwrite",
+     "note": null,
+     "unit": "MB/s",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "kernel",
+     "metric": "/proc/diskstats mean",
+     "value": 1856.49,
+     "rank": 2,
+     "trust": "bytes the drive actually transferred, per second",
+     "phase": "disk_nvme1n1_seqwrite",
+     "note": null,
+     "unit": "MB/s",
+     "impossible": false,
+     "vs_reference_pct": 4.7
+    }
+   ],
+   "reference": "fio",
+   "spread_pct": 4.7,
+   "threshold_pct": 20,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 20% (largest gap 4.7%). The drive moved as much data as fio reports."
+  },
+  {
+   "quantity": "nvme1n1 sequential read",
+   "unit": "MB/s",
+   "sources": [
+    {
+     "tool": "fio",
+     "metric": "throughput",
+     "value": 5926.8,
+     "rank": 1,
+     "trust": "measured by the benchmark itself at the file level",
+     "phase": "disk_nvme1n1_seqread",
+     "note": null,
+     "unit": "MB/s",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "kernel",
+     "metric": "/proc/diskstats mean",
+     "value": 6052.23,
+     "rank": 2,
+     "trust": "bytes the drive actually transferred, per second",
+     "phase": "disk_nvme1n1_seqread",
+     "note": null,
+     "unit": "MB/s",
+     "impossible": false,
+     "vs_reference_pct": 2.1
+    }
+   ],
+   "reference": "fio",
+   "spread_pct": 2.1,
+   "threshold_pct": 20,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 20% (largest gap 2.1%). The drive moved as much data as fio reports."
+  },
+  {
+   "quantity": "GPU global memory bandwidth",
+   "unit": "GB/s",
+   "sources": [
+    {
+     "tool": "clpeak",
+     "metric": "global memory bandwidth (Vulkan)",
+     "value": 560.0,
+     "rank": 1,
+     "trust": "RADV/Vulkan compute is the mature, game-tested path on Mesa",
+     "phase": "gpu_compute",
+     "note": "90% of the theoretical peak (80-95% is typical)",
+     "unit": "GB/s",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "clpeak",
+     "metric": "global memory bandwidth (OpenCL)",
+     "value": 559.0,
+     "rank": 2,
+     "trust": "OpenCL (rusticl / vendor runtime); a younger path on Mesa, may trail Vulkan",
+     "phase": "gpu_compute",
+     "note": "90% of the theoretical peak (80-95% is typical)",
+     "unit": "GB/s",
+     "impossible": false,
+     "vs_reference_pct": -0.2
+    }
+   ],
+   "reference": "clpeak",
+   "spread_pct": 0.2,
+   "threshold_pct": 15,
+   "ceiling": {
+    "value": 623,
+    "why": "amdgpu reports 623 GB/s peak VRAM bandwidth (bus width x memory clock)"
+   },
+   "severity": "info",
+   "verdict": "Tools agree within 15% (largest gap 0.2%). Both compute APIs reach the same hardware limit."
+  },
+  {
+   "quantity": "GPU fp32 compute",
+   "unit": "GFLOPS",
+   "sources": [
+    {
+     "tool": "clpeak",
+     "metric": "fp32 compute (Vulkan)",
+     "value": 39000.0,
+     "rank": 1,
+     "trust": "RADV/Vulkan compute is the mature, game-tested path on Mesa",
+     "phase": "gpu_compute",
+     "note": null,
+     "unit": "GFLOPS",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "clpeak",
+     "metric": "fp32 compute (OpenCL)",
+     "value": 37100.0,
+     "rank": 2,
+     "trust": "OpenCL (rusticl / vendor runtime); a younger path on Mesa, may trail Vulkan",
+     "phase": "gpu_compute",
+     "note": null,
+     "unit": "GFLOPS",
+     "impossible": false,
+     "vs_reference_pct": -4.9
+    }
+   ],
+   "reference": "clpeak",
+   "spread_pct": 4.9,
+   "threshold_pct": 15,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Tools agree within 15% (largest gap 4.9%). Both compute APIs reach the same hardware limit."
+  },
+  {
+   "quantity": "GPU graphics scores",
+   "unit": "points",
+   "sources": [
+    {
+     "tool": "vkmark",
+     "metric": "score",
+     "value": 44837.0,
+     "rank": 1,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "reference": true
+    },
+    {
+     "tool": "glmark2",
+     "metric": "score",
+     "value": 15319.0,
+     "rank": 2,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -65.8
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (vulkan)",
+     "value": 42034.0,
+     "rank": 3,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -6.3
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (vulkan-compute)",
+     "value": 39579.0,
+     "rank": 4,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -11.7
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (vulkan-mesh)",
+     "value": 37641.0,
+     "rank": 5,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -16.0
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (vulkan-rt)",
+     "value": 26770.0,
+     "rank": 6,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -40.3
+    },
+    {
+     "tool": "gravitymark",
+     "metric": "score (opengl)",
+     "value": 43492.0,
+     "rank": 7,
+     "trust": "",
+     "phase": "gpu_graphics",
+     "note": null,
+     "unit": "points",
+     "impossible": false,
+     "vs_reference_pct": -3.0
+    }
+   ],
+   "reference": "vkmark",
+   "spread_pct": 0.0,
+   "threshold_pct": 0,
+   "ceiling": null,
+   "severity": "info",
+   "verdict": "Each suite uses its own scale, so these can't be compared with each other. Compare each one with your previous runs or other systems running the same version and settings."
+  }
+ ],
+ "coverage": [
+  {
+   "tool": "sysbench",
+   "component": "cpu",
+   "pool": "required",
+   "status": "ran",
+   "detail": "CPU multi-thread (16 threads), CPU single-thread, Memory bandwidth"
+  },
+  {
+   "tool": "stress-ng",
+   "component": "cpu",
+   "pool": "required",
+   "status": "ran",
+   "detail": "CPU every-method stress (60 s, stress-ng), CPU sustained load (300 s, stress-ng)"
+  },
+  {
+   "tool": "fio",
+   "component": "disk",
+   "pool": "required",
+   "status": "ran",
+   "detail": "Storage nvme0n1 (KINGSTON SNV2S2000G) random read (4K, QD32), Storage nvme0n1 (KINGSTON SNV2S2000G) random write (4K, QD32), Storage nvme0n1 (KINGSTON SNV2S2000G) sequential read (1M, QD16), Storage nvme0n1 (KINGSTON SNV2S2000G) sequential write (1M, QD16), Storage nvme1n1 (Samsung SSD 990 PRO 1TB) random read (4K, QD32), Storage nvme1n1 (Samsung SSD 990 PRO 1TB) random write (4K, QD32), Storage nvme1n1 (Samsung SSD 990 PRO 1TB) sequential read (1M, QD16), Storage nvme1n1 (Samsung SSD 990 PRO 1TB) sequential write (1M, QD16)"
+  },
+  {
+   "tool": "vkmark",
+   "component": "gpu",
+   "pool": "required",
+   "status": "ran",
+   "detail": "GPU graphics"
+  },
+  {
+   "tool": "iproute2",
+   "component": "net",
+   "pool": "required",
+   "status": "ran",
+   "detail": "used as helper / monitor (net_local)"
+  },
+  {
+   "tool": "7zip",
+   "component": "cpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "CPU multi-thread (16 threads), CPU single-thread"
+  },
+  {
+   "tool": "y-cruncher",
+   "component": "cpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "CPU multi-thread (16 threads), CPU single-thread"
+  },
+  {
+   "tool": "gcc",
+   "component": "mem",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "Memory bandwidth"
+  },
+  {
+   "tool": "glmark2",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "GPU graphics"
+  },
+  {
+   "tool": "clinfo",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "used as helper / monitor"
+  },
+  {
+   "tool": "clpeak",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "GPU compute (clpeak: Vulkan + OpenCL)"
+  },
+  {
+   "tool": "opencl-mesa",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "used as helper / monitor"
+  },
+  {
+   "tool": "furmark",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "GPU sustained load (300 s)"
+  },
+  {
+   "tool": "gravitymark",
+   "component": "gpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "GPU graphics"
+  },
+  {
+   "tool": "iperf3",
+   "component": "net",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "Local network (no server)"
+  },
+  {
+   "tool": "ethtool",
+   "component": "net",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "Local network (no server)"
+  },
+  {
+   "tool": "turbostat",
+   "component": "cpu",
+   "pool": "optional",
+   "status": "ran",
+   "detail": "CPU multi-thread (16 threads), CPU sustained load (300 s, stress-ng)"
+  },
+  {
+   "tool": "nvidia-smi",
+   "component": "gpu",
+   "pool": "hardware-specific",
+   "status": "no-hardware",
+   "detail": "no NVIDIA GPU detected"
+  },
+  {
+   "tool": "amdgpu_top",
+   "component": "gpu",
+   "pool": "hardware-specific",
+   "status": "ran",
+   "detail": "used as helper / monitor (gpu_graphics, gpu_compute, gpu_sustained)"
+  },
+  {
+   "tool": "intel_gpu_top",
+   "component": "gpu",
+   "pool": "hardware-specific",
+   "status": "no-hardware",
+   "detail": "no Intel GPU detected"
+  },
+  {
+   "tool": "nvme-cli",
+   "component": "disk",
+   "pool": "hardware-specific",
+   "status": "inventory",
+   "detail": "drive health via SMART log - used only when smartctl is unavailable"
+  },
+  {
+   "tool": "iw",
+   "component": "net",
+   "pool": "hardware-specific",
+   "status": "ran",
+   "detail": "used as helper / monitor (net_local)"
+  }
+ ],
+ "ledger": {
+  "sysbench": {
+   "attempts": 5,
+   "ok": 5,
+   "phases": [
+    "cpu_single",
+    "cpu_multi",
+    "mem"
+   ],
+   "skipped": []
+  },
+  "7zip": {
+   "attempts": 2,
+   "ok": 2,
+   "phases": [
+    "cpu_single",
+    "cpu_multi"
+   ],
+   "skipped": []
+  },
+  "y-cruncher": {
+   "attempts": 2,
+   "ok": 2,
+   "phases": [
+    "cpu_single",
+    "cpu_multi"
+   ],
+   "skipped": []
+  },
+  "turbostat": {
+   "attempts": 2,
+   "ok": 2,
+   "phases": [
+    "cpu_multi",
+    "cpu_sustained"
+   ],
+   "skipped": []
+  },
+  "stress-ng": {
+   "attempts": 31,
+   "ok": 31,
+   "phases": [
+    "cpu_sustained",
+    "cpu_stress_all"
+   ],
+   "skipped": []
+  },
+  "gcc": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [
+    "mem"
+   ],
+   "skipped": []
+  },
+  "fio": {
+   "attempts": 8,
+   "ok": 8,
+   "phases": [
+    "disk_nvme0n1_seqwrite",
+    "disk_nvme0n1_seqread",
+    "disk_nvme0n1_randread",
+    "disk_nvme0n1_randwrite",
+    "disk_nvme1n1_seqwrite",
+    "disk_nvme1n1_seqread",
+    "disk_nvme1n1_randread",
+    "disk_nvme1n1_randwrite"
+   ],
+   "skipped": []
+  },
+  "amdgpu_top": {
+   "attempts": 3,
+   "ok": 3,
+   "phases": [
+    "gpu_graphics",
+    "gpu_compute",
+    "gpu_sustained"
+   ],
+   "skipped": []
+  },
+  "vkmark": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [
+    "gpu_graphics"
+   ],
+   "skipped": []
+  },
+  "glmark2": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [
+    "gpu_graphics"
+   ],
+   "skipped": []
+  },
+  "gravitymark": {
+   "attempts": 5,
+   "ok": 5,
+   "phases": [
+    "gpu_graphics"
+   ],
+   "skipped": []
+  },
+  "clinfo": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [],
+   "skipped": []
+  },
+  "opencl-mesa": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [],
+   "skipped": []
+  },
+  "clpeak": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [
+    "gpu_compute"
+   ],
+   "skipped": []
+  },
+  "furmark": {
+   "attempts": 1,
+   "ok": 0,
+   "phases": [
+    "gpu_sustained"
+   ],
+   "skipped": []
+  },
+  "iproute2": {
+   "attempts": 13,
+   "ok": 12,
+   "phases": [
+    "net_local"
+   ],
+   "skipped": []
+  },
+  "ethtool": {
+   "attempts": 16,
+   "ok": 13,
+   "phases": [
+    "net_local"
+   ],
+   "skipped": []
+  },
+  "iw": {
+   "attempts": 1,
+   "ok": 1,
+   "phases": [
+    "net_local"
+   ],
+   "skipped": []
+  },
+  "iperf3": {
+   "attempts": 5,
+   "ok": 5,
+   "phases": [
+    "net_local"
+   ],
+   "skipped": []
+  }
+ },
+ "history": {
+  "idle|sensors|CPU temp (avg)": {
+   "n": 4,
+   "median": 42.153,
+   "min": 38.093,
+   "max": 42.65
+  },
+  "idle|sensors|GPU hotspot (avg)": {
+   "n": 4,
+   "median": 38.617,
+   "min": 33.117,
+   "max": 40.933
+  },
+  "idle|sensors|GPU edge (avg)": {
+   "n": 4,
+   "median": 32.0,
+   "min": 27.567,
+   "max": 34.683
+  },
+  "idle|sensors|CPU clock (avg)": {
+   "n": 4,
+   "median": 2054.983,
+   "min": 2016.183,
+   "max": 2344.9
+  },
+  "idle|sensors|CPU load (avg)": {
+   "n": 4,
+   "median": 0.43,
+   "min": 0.315,
+   "max": 0.777
+  },
+  "cpu_single|sysbench|events/s (1 thread)": {
+   "n": 3,
+   "median": 2455.63,
+   "min": 2450.47,
+   "max": 2457.51
+  },
+  "cpu_single|7zip|total rating": {
+   "n": 3,
+   "median": 11552.0,
+   "min": 11549.0,
+   "max": 11579.0
+  },
+  "cpu_single|y-cruncher|pi 25m time": {
+   "n": 3,
+   "median": 1.374,
+   "min": 1.368,
+   "max": 1.374
+  },
+  "cpu_multi|sysbench|events/s (16 threads)": {
+   "n": 3,
+   "median": 19978.61,
+   "min": 19937.63,
+   "max": 20015.68
+  },
+  "cpu_multi|sysbench|scaling vs 1 thread": {
+   "n": 3,
+   "median": 8.136,
+   "min": 8.136,
+   "max": 8.145
+  },
+  "cpu_multi|sysbench|scaling efficiency per core": {
+   "n": 3,
+   "median": 101.703,
+   "min": 101.7,
+   "max": 101.809
+  },
+  "cpu_multi|sysbench|SMT uplift": {
+   "n": 3,
+   "median": 1.703,
+   "min": 1.7,
+   "max": 1.809
+  },
+  "cpu_multi|7zip|total rating": {
+   "n": 3,
+   "median": 119275.0,
+   "min": 118664.0,
+   "max": 119678.0
+  },
+  "cpu_multi|y-cruncher|pi 1b time": {
+   "n": 3,
+   "median": 21.373,
+   "min": 21.332,
+   "max": 21.478
+  },
+  "cpu_multi|y-cruncher|multi-core efficiency": {
+   "n": 3,
+   "median": 92.04,
+   "min": 91.75,
+   "max": 92.08
+  },
+  "cpu_sustained|stress-ng|bogo-ops/s (first 10 s)": {
+   "n": 3,
+   "median": 12650.86,
+   "min": 12487.119,
+   "max": 12665.529
+  },
+  "cpu_sustained|stress-ng|bogo-ops/s (last 10 s)": {
+   "n": 3,
+   "median": 12640.452,
+   "min": 12630.586,
+   "max": 12673.565
+  },
+  "cpu_sustained|stress-ng|bogo-ops/s (average)": {
+   "n": 3,
+   "median": 12644.181,
+   "min": 12626.121,
+   "max": 12671.037
+  },
+  "cpu_sustained|stress-ng|throughput change": {
+   "n": 3,
+   "median": -0.16,
+   "min": -0.198,
+   "max": 1.493
+  }
+ }
+}
