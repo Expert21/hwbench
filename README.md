@@ -18,7 +18,35 @@ python3 hwbench.py --reanalyse results/<run>      # rebuild findings / cross-che
 python3 hwbench.py --tool-path furmark=/opt/FurMark2/furmark
 ```
 
-Python 3 standard library only. Version history and the road to 1.0 are in [CHANGELOG.md](CHANGELOG.md). Arch Linux is assumed for installs (`pacman`, plus `yay`/`paru` for AUR).
+The Python code uses only the standard library. hwbench detects Linux or Windows when it starts.
+Automatic package installation on Linux uses Arch's `pacman` and `yay` or `paru`.
+On other Linux distributions, supply the tools yourself and use `--no-install`.
+
+## Windows first run
+
+From PowerShell in the project directory, run:
+
+```powershell
+py -3 hwbench.py --quick
+```
+
+The Windows backend runs with your current permissions and uses Python's built-in
+workloads. It produces the same JSON, Markdown, HTML, and sample files as Linux.
+
+- **CPU** measures SHA-256 throughput in single-thread, multi-thread, and sustained phases.
+- **Memory** measures single-threaded buffer copy throughput. The copy rate can include CPU cache effects.
+- **Storage** writes one scratch file locally under `--disk-path`, or under the program directory by default.
+  `--quick` writes 256 MiB and the default run writes 1 GiB. The reported speed includes the final file
+  flush. The run skips the write if it would use more than a quarter of the available space.
+- **Telemetry** samples CPU utilization. The report marks GPU and network benchmarks and thermal
+  assessment as unavailable.
+
+Windows workload scores use separate metric identities from the existing Linux workload scores.
+Compare runs that used the same workload and settings. To rebuild reports, use
+`py -3 hwbench.py --reanalyse results/<run>` with the actual run directory.
+
+The following tool and benchmark details cover the Linux backend. Version history is in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Tool pools
 

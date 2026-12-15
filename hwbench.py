@@ -49,7 +49,7 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(
         prog="hwbench", description="Hardware inventory, benchmarks, temperature logging and throttle detection.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Tool pools: required tools must be present (you'll be offered an install); optional and\n"
+        epilog="Linux tool pools: required tools must be present (you'll be offered an install); optional and\n"
                "hardware-specific tools are used when available. Results go to results/<timestamp>/.")
     p.add_argument("--quick", action="store_true", help="shorter tests (~10 min instead of ~45-60)")
     p.add_argument("--only", metavar="LIST", help=f"comma list of components to run ({','.join(COMPONENTS)})")
@@ -71,10 +71,10 @@ def parse_args(argv=None):
                         "up to min(200 GB, 25%% of free space) per drive)")
     p.add_argument("--no-slc-test", action="store_true", help="never run the SLC cache exhaustion test")
     p.add_argument("--disk-path", default=None,
-                   help="benchmark only the drive holding this directory (default: full runs test every "
-                        "drive with a writable mount; quick runs test the drive holding this folder)")
+                   help="benchmark the drive holding this directory. Windows and Linux quick runs default to the "
+                        "program directory. Linux full runs can use additional writable drives.")
     p.add_argument("--disk-size", default=None,
-                   help="fio test file size (default 1G quick / 2x RAM up to 16G full, trimmed to free space)")
+                   help="test file size (Windows: 256M quick / 1G full. Linux: 1G quick / up to 16G full)")
     p.add_argument("--tool-path", action="append", default=[], metavar="NAME=PATH",
                    help="use a manually downloaded tool binary, e.g. furmark=/opt/FurMark2/furmark")
     p.add_argument("--results-dir", default=os.path.join(HERE, "results"), help="where run folders are created")
@@ -456,15 +456,31 @@ def main(argv=None) -> int:
             raise
         error("aborted - nothing was written to disk.")
         return 130
+    finally:
+        LOCK.release()
 
 
 def _main(argv=None) -> int:
     global _RUN_DIR_MADE
+    _RUN_DIR_MADE = False
     args = parse_args(argv)
     if args.reanalyse:
         return reanalyse(args.reanalyse, args)
-    cleanup.install_signal_handlers()   # SIGTERM / SIGHUP behave like Ctrl+C from here on
-    ok, holder = LOCK.acquire()
+    windows = sys.platform == "win32"
+    if windows:
+        from suite import windows as WIN
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(errors="backslashreplace")
+    elif not sys.platform.startswith("linux"):
+        error(f"unsupported operating system: {sys.platform}. hwbench supports Linux and Windows.")
+        return 1
+    cleanup.install_signal_handlers()
+    try:
+        ok, holder = LOCK.acquire()
+    except OSError as e:
+        error(f"could not acquire the run lock: {e}")
+        return 1
     if not ok:
         error(f"another hwbench run is in progress (pid {holder or '?'}); one run at a time "
               "- two would measure each other. Nothing was written.")
@@ -476,49 +492,72 @@ def _main(argv=None) -> int:
     if not RECOVERY.empty(leftovers):
         RECOVERY.print_scan(leftovers)
         info("these get cleaned up once the run starts")
-    print(bold(f"hwbench {VERSION}") + dim(f"  ({'quick' if args.quick else 'full'} run, components: "
+    print(bold(f"hwbench {VERSION}") + dim(f"  ({'Windows' if windows else 'Linux'}, {'quick' if args.quick else 'full'} run, components: "
                                            f"{', '.join(sorted(args.components))})"))
 
-    # ------------------------------------------------------------ 1. detection (read-only)
-    hw = HW.detect()
-    tools = T.build_registry()
+    if windows:
+        info("collecting hardware specs...")
+        hw = WIN.detect()
+        tools = WIN.registry(args.components)
+        specs = WIN.collect(hw)
+        try:
+            plan = WIN.build_plan(args, specs)
+        except (ValueError, OverflowError) as e:
+            error(f"invalid Windows run plan: {e}")
+            return 1
+        installed, consent = [], {}
+        sudo, sudo_why = False, "Windows workloads run with the caller's permissions"
+        remove_netem = False
+        info(WIN.THERMALS)
+        for requested, reason in (
+            (args.allow_drive, "extra drive testing"),
+            (args.slc_test, "SLC cache testing"),
+            (args.allow_disruptive, "disruptive network testing"),
+            (args.tool_path, "external tool overrides"),
+        ):
+            if requested:
+                warn(f"{reason} is unavailable on Windows")
+    else:
+        # ------------------------------------------------------------ 1. detection (read-only)
+        hw = HW.detect()
+        tools = T.build_registry()
 
-    def redetect():
-        T.detect(tools, hw, args.components, args.overrides, args.iperf)
+        def redetect():
+            T.detect(tools, hw, args.components, args.overrides, args.iperf)
 
-    redetect()
-    print_gpus(hw)
-    T.print_table(tools)
-
-    # ------------------------------------------------------------ 2. installs (nothing written yet)
-    try:
-        installed = installer.resolve(tools, redetect, args.yes, args.no_install, args.yes_aur)
-    except installer.RequiredToolsMissing as e:
-        error(str(e))
-        error("aborting - nothing was written to disk.")
-        return 1
-    if installed:
-        info("installed: " + ", ".join(installed))
+        redetect()
+        print_gpus(hw)
         T.print_table(tools)
 
-    # consent needs the network and disk plans; both only read sysfs / ip / mounts (no disk writes)
-    pre_plan = {}
-    if "net" in args.components:
-        pre_plan["net"] = PLAN.net_plan(args, args.quick, tools)
-    if "disk" in args.components:
-        pre_plan["disk"] = PLAN.disk_plan(args, args.quick, PLAN.mem_total())
-    consent = setup_consent(args, tools, pre_plan)
-    remove_netem = bool(leftovers["netem"]) and is_tty() and ask(
-        f"A run that was killed left a network delay on lo ({leftovers['netem']}): every program talking to "
-        "this PC over localhost is slowed by it. Remove it (needs sudo)?", "yn", "y") == "y"
-    root_extra = [v["label"] for v in consent.values() if v.get("granted") and v.get("needs_root")]
-    root_extra += ["removing the leftover delay on lo"] if remove_netem else []
-    root_extra += ["stopping a leftover root monitor"] if any(p["owner"] == "root" for p in leftovers["procs"]) else []
-    sudo, sudo_why = setup_sudo(args, tools, root_extra)
-    lost = [v["label"] for v in consent.values() if v.get("granted") and v.get("needs_root")]
-    if not sudo and lost:   # say it now, not 3 minutes later in the step log
-        warn(f"without sudo ({sudo_why}), these tests you agreed to will be skipped: {', '.join(lost)}")
-    pre = run_preflight(args, hw, tools, pre_plan)
+        # ------------------------------------------------------------ 2. installs (nothing written yet)
+        try:
+            installed = installer.resolve(tools, redetect, args.yes, args.no_install, args.yes_aur)
+        except installer.RequiredToolsMissing as e:
+            error(str(e))
+            error("aborting - nothing was written to disk.")
+            return 1
+        if installed:
+            info("installed: " + ", ".join(installed))
+            T.print_table(tools)
+
+        # consent needs the network and disk plans; both only read sysfs / ip / mounts (no disk writes)
+        pre_plan = {}
+        if "net" in args.components:
+            pre_plan["net"] = PLAN.net_plan(args, args.quick, tools)
+        if "disk" in args.components:
+            pre_plan["disk"] = PLAN.disk_plan(args, args.quick, PLAN.mem_total())
+        consent = setup_consent(args, tools, pre_plan)
+        remove_netem = bool(leftovers["netem"]) and is_tty() and ask(
+            f"A run that was killed left a network delay on lo ({leftovers['netem']}): every program talking to "
+            "this PC over localhost is slowed by it. Remove it (needs sudo)?", "yn", "y") == "y"
+        root_extra = [v["label"] for v in consent.values() if v.get("granted") and v.get("needs_root")]
+        root_extra += ["removing the leftover delay on lo"] if remove_netem else []
+        root_extra += ["stopping a leftover root monitor"] if any(p["owner"] == "root" for p in leftovers["procs"]) else []
+        sudo, sudo_why = setup_sudo(args, tools, root_extra)
+        lost = [v["label"] for v in consent.values() if v.get("granted") and v.get("needs_root")]
+        if not sudo and lost:   # say it now, not 3 minutes later in the step log
+            warn(f"without sudo ({sudo_why}), these tests you agreed to will be skipped: {', '.join(lost)}")
+        pre = run_preflight(args, hw, tools, pre_plan)
     need, free, where = report_space(args)
     if free < need:
         error(f"not enough space for the reports in {where}: needs ~{need >> 20} MB, {free >> 20} MB free. "
@@ -539,11 +578,12 @@ def _main(argv=None) -> int:
     cleanup.set_console_log(os.path.join(run_dir, "console.log"))
     work_dir = cleanup.make_dir(prefix="hwbench-")
 
-    info("collecting hardware specs...")
-    specs = SPECS.collect(hw, tools, sudo)
-    specs["preflight"] = pre
-    plan = PLAN.build(hw, specs, tools, args)
-    apply_drive_consent(plan, consent, pre_plan, args)
+    if not windows:
+        info("collecting hardware specs...")
+        specs = SPECS.collect(hw, tools, sudo)
+        specs["preflight"] = pre
+        plan = PLAN.build(hw, specs, tools, args)
+        apply_drive_consent(plan, consent, pre_plan, args)
     if consent:
         plan["consent"] = {v["label"]: ("yes" if v["granted"] else "no") + f" - {v['why']}" for v in consent.values()}
     models = {d.get("name"): d.get("model") for d in specs.get("storage", {}).get("disks", [])}
@@ -553,17 +593,20 @@ def _main(argv=None) -> int:
             t["model"] = models.get(t["disks"][0])
     if targets:
         info("drives to benchmark: " + ", ".join(
-            f"{'/'.join(t.get('disks') or [])} -> {t['path']}" if t.get("path") else
+            f"{'/'.join(t['disks'])} -> {t['path']}" if t.get('disks') and t.get('path') else
+            t['path'] if t.get('path') else
             f"{'/'.join(t.get('disks') or [])} (skipped: {t.get('skip')})" for t in targets))
     disk_devs = [d for t in targets if t.get("path") for d in [t.get("dev"), *t.get("disks", [])] if d]
-    sampler = Sampler(hw, os.path.join(run_dir, "samples.csv"), args.interval,
+    sampler_class = WIN.WindowsSampler if windows else Sampler
+    sampler = sampler_class(hw, os.path.join(run_dir, "samples.csv"), args.interval,
                       extra_disks=list(dict.fromkeys(disk_devs)))
 
     state = {"status": "running", "findings": [], "verdict": None, "finished": None, "crosschecks": [],
              "history": {}}
     prev_runs = comparable_runs(args.results_dir, run_dir, args.quick)
 
-    planned = planned_phases(args.components, targets, hw, args)
+    planned = WIN.planned_phases(args) if windows else planned_phases(args.components, targets, hw, args)
+    idle_secs = (3 if args.quick else 10) if windows else (20 if args.quick else 60)
 
     def build() -> dict:
         phases = [p.as_dict() for p in ctx.phases]
@@ -578,6 +621,7 @@ def _main(argv=None) -> int:
         prev_when, prev_per_phase = previous_label(picked)
         return {
             "meta": {"tool": "hwbench", "version": VERSION, "hostname": specs["system"].get("hostname"),
+                     "os": "windows" if windows else "linux",
                      "started": started.strftime("%Y-%m-%d %H:%M:%S"), "finished": state["finished"], "status": state["status"],
                      "quick": args.quick, "components": sorted(args.components), "sudo": sudo, "sudo_why": sudo_why,
                      "argv": sys.argv[1:], "run_dir": run_dir, "recovered": recovered, "schema_version": SCHEMA_VERSION,
@@ -623,37 +667,48 @@ def _main(argv=None) -> int:
     # ------------------------------------------------------------ 4. benchmarks
     try:
         time.sleep(min(2.0, args.interval * 2))
-        idle_phase(ctx, "idle", "Idle baseline", ctx.dur(20, 60))
-        # short "fresh" tests first, while everything is cool; the sustained heat-soak tests last,
-        # each after a settle gate, so no short test inherits heat from a long one
-        if "cpu" in comps:
-            single = guarded(cpu.run_single, ctx)
-            guarded(cpu.run_multi, ctx, single)
-        if "mem" in comps:
-            guarded(mem.run_mem, ctx)
-        if "disk" in comps:
-            guarded(disk.run_disk, ctx, targets)
-        gpu_ok = "gpu" in comps and bool(hw.gpus)
-        if "gpu" in comps and not hw.gpus:
-            ctx.skipped_phase("gpu_graphics", "gpu", "GPU graphics", "no GPU detected", kind="unsupported")
-        if gpu_ok:
-            guarded(gpu.run_graphics, ctx)
-            guarded(gpu.run_compute, ctx)
-        if "net" in comps:
-            guarded(netlocal.run_local, ctx)   # always: this PC + its default gateway
-            if args.iperf:                     # only to a server the user named
-                if T.avail(tools, "iperf3"):
-                    guarded(net.run_net, ctx, args.iperf)
-                else:
-                    ctx.skipped_phase("net", "net", f"Network to {args.iperf}", "iperf3 not installed",
-                                      kind="unsupported")
-        if "cpu" in comps:
-            settle(ctx, "cpu_sustained", "CPU sustained load", ("cpu_temp",))
-            guarded(cpu.run_sustained, ctx)
-        if gpu_ok:
-            settle(ctx, "gpu_sustained", "GPU sustained load", ("gpu0_edge", "cpu_temp"))
-            guarded(gpu.run_sustained, ctx)
-        idle_phase(ctx, "cooldown", "Cooldown", ctx.dur(20, 60))
+        idle_phase(ctx, "idle", "Idle baseline", idle_secs)
+        if windows:
+            for name, component, title in planned[1:-1]:
+                if component in WIN.UNSUPPORTED:
+                    ctx.skipped_phase(name, component, title, WIN.UNSUPPORTED[component], kind="unsupported")
+                elif component == "cpu":
+                    guarded(WIN.run_cpu, ctx, name, title)
+                elif component == "mem":
+                    guarded(WIN.run_mem, ctx)
+                elif component == "disk":
+                    guarded(WIN.run_disk, ctx)
+        else:
+            # short "fresh" tests first, while everything is cool; the sustained heat-soak tests last,
+            # each after a settle gate, so no short test inherits heat from a long one
+            if "cpu" in comps:
+                single = guarded(cpu.run_single, ctx)
+                guarded(cpu.run_multi, ctx, single)
+            if "mem" in comps:
+                guarded(mem.run_mem, ctx)
+            if "disk" in comps:
+                guarded(disk.run_disk, ctx, targets)
+            gpu_ok = "gpu" in comps and bool(hw.gpus)
+            if "gpu" in comps and not hw.gpus:
+                ctx.skipped_phase("gpu_graphics", "gpu", "GPU graphics", "no GPU detected", kind="unsupported")
+            if gpu_ok:
+                guarded(gpu.run_graphics, ctx)
+                guarded(gpu.run_compute, ctx)
+            if "net" in comps:
+                guarded(netlocal.run_local, ctx)   # always: this PC + its default gateway
+                if args.iperf:                     # only to a server the user named
+                    if T.avail(tools, "iperf3"):
+                        guarded(net.run_net, ctx, args.iperf)
+                    else:
+                        ctx.skipped_phase("net", "net", f"Network to {args.iperf}", "iperf3 not installed",
+                                          kind="unsupported")
+            if "cpu" in comps:
+                settle(ctx, "cpu_sustained", "CPU sustained load", ("cpu_temp",))
+                guarded(cpu.run_sustained, ctx)
+            if gpu_ok:
+                settle(ctx, "gpu_sustained", "GPU sustained load", ("gpu0_edge", "cpu_temp"))
+                guarded(gpu.run_sustained, ctx)
+        idle_phase(ctx, "cooldown", "Cooldown", idle_secs)
         state["status"] = "complete"
     except KeyboardInterrupt:
         state["status"] = "interrupted"
@@ -717,7 +772,12 @@ def _main(argv=None) -> int:
     info(f"report (json):     {os.path.join(run_dir, 'report.json')}")
     if html_path:
         info(f"report (html):     {html_path}")
-        if not args.no_open and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        if not args.no_open and windows:
+            try:
+                os.startfile(html_path)
+            except OSError:
+                pass
+        elif not args.no_open and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
             try:
                 # without the run tag: the browser outlives the run and isn't a leftover (suite/recovery.py)
                 env = {k: v for k, v in os.environ.items() if k != RECOVERY.ENV}

@@ -44,6 +44,8 @@ def analyse_run(data: dict, samples: list[dict], results_root: str, run_dir: str
     data["findings"], data["verdict"] = finalize_findings(
         phases, samples, data.get("thresholds", {}), specs, data["crosschecks"], data["history"],
         meta.get("telemetry"))
+    if meta.get("os") == "windows":
+        data["verdict"] = "Thermal throttling assessment unavailable with Windows CPU utilization telemetry"
     if J.SKIPPED_REPORTS:
         data["findings"].append(throttle._f(
             "System", "info", f"{len(J.SKIPPED_REPORTS)} earlier report(s) left out of comparisons",

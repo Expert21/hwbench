@@ -357,7 +357,9 @@ def summary_rows(plan: dict) -> list[tuple[str, str, str]]:
                     val = t["path"] or "skipped"
                     model = ((t.get("info") or {}).get("model"))
                     slc = f"; SLC test up to {t['slc_cap'] / 1e9:.0f} GB" if t.get("slc_cap") else ""
-                    rows.append((comp, f"drive {'/'.join(t.get('disks') or [])}" + (f" ({model})" if model else ""),
+                    device = "/".join(t.get("disks") or [])
+                    label = f"drive {device}" if device else "test directory"
+                    rows.append((comp, label + (f" ({model})" if model else ""),
                                  f"{val} - {t.get('skip') or t.get('why')}{slc}"))
                 continue
             if k == "caches":

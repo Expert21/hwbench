@@ -1,9 +1,8 @@
-"""One hwbench run at a time.
+"""One hwbench run at a time, without writing a lock file.
 
-The lock is an abstract Unix socket (Linux): it lives only in the kernel, so taking it writes nothing to
-disk, and the kernel drops it when the process dies however it dies (Ctrl+C, SIGKILL, OOM, power loss
-never leaves a stale lock). Because of that, a report still marked "running" while we hold the lock
-belongs to a run that is dead (suite/recovery.py).
+Linux uses a per-user abstract Unix socket. Windows uses a named kernel object,
+whose existence acts as the lock. The kernel drops either resource on process exit,
+so recovery can recognise reports left behind by a dead run.
 """
 
 from __future__ import annotations
@@ -11,8 +10,35 @@ from __future__ import annotations
 import os
 import socket
 import struct
+import sys
 
 _held: socket.socket | None = None
+_windows_handle = None
+
+
+def _windows_lock() -> tuple[bool, int | None]:
+    import ctypes
+    from ctypes import wintypes
+
+    global _windows_handle
+    if _windows_handle is not None:
+        return True, None
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateMutexW
+    create.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    close.restype = wintypes.BOOL
+    handle = create(None, False, r"Global\hwbench-run")
+    err = ctypes.get_last_error()
+    if not handle:
+        raise ctypes.WinError(err)
+    if err == 183:  # ERROR_ALREADY_EXISTS
+        close(handle)
+        return False, None
+    _windows_handle = handle, close
+    return True, None
 
 
 def _name() -> str:
@@ -21,6 +47,8 @@ def _name() -> str:
 
 def holder_pid() -> int | None:
     """PID of the process holding the lock, or None if it's free."""
+    if sys.platform == "win32":
+        return None
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         s.connect(_name())
@@ -35,6 +63,8 @@ def holder_pid() -> int | None:
 def acquire() -> tuple[bool, int | None]:
     """Take the lock for this process -> (True, None), or (False, pid of the run holding it)."""
     global _held
+    if sys.platform == "win32":
+        return _windows_lock()
     if _held is not None:
         return True, None
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -49,7 +79,11 @@ def acquire() -> tuple[bool, int | None]:
 
 
 def release() -> None:
-    global _held
+    global _held, _windows_handle
+    if _windows_handle is not None:
+        handle, close = _windows_handle
+        close(handle)
+        _windows_handle = None
     if _held is not None:
         _held.close()
         _held = None

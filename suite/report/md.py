@@ -140,14 +140,18 @@ def hardware_rows(specs: dict) -> list[tuple[str, str]]:
     if s.get("board"):
         rows.append(("Motherboard", f"{s['board']} (BIOS {s.get('bios') or '?'})"))
     if c:
-        line = f"{c.get('model')} — {c.get('cores')} cores / {c.get('threads')} threads"
+        topology = " / ".join(f"{c[key]} {key}" for key in ("cores", "threads") if c.get(key))
+        line = str(c.get("model") or "Unknown")
+        if topology:
+            line += f" — {topology}"
         if c.get("max_mhz"):
             line += f", up to {c['max_mhz']:.0f} MHz"
         rows.append(("CPU", line))
         extra = ", ".join(f"{k.split('_')[1].upper()} {c[k]}" for k in ("cache_l2", "cache_l3") if c.get(k))
         gov = f"{c.get('scaling_driver')} / {c.get('governor')} / EPP {c.get('epp')} / boost " \
               f"{'on' if c.get('boost_enabled') else 'off' if c.get('boost_enabled') is False else '?'}"
-        rows.append(("CPU cache & policy", f"{extra}; {gov}"))
+        if extra or any(c.get(k) is not None for k in ("scaling_driver", "governor", "epp", "boost_enabled")):
+            rows.append(("CPU cache & policy", f"{extra}; {gov}"))
     if m:
         line = f"{human_bytes(m.get('total_bytes'))} total, {human_bytes(m.get('swap_bytes'))} swap"
         dimms = m.get("dimms")

@@ -110,6 +110,9 @@ def infer_ledger(data: dict, raw_dir: str) -> dict:
 
 def reanalyse_data(data: dict, samples: list[dict], run_dir: str) -> dict:
     """Everything reanalyse does except reading and writing files (tests call this directly)."""
+    if (data.get("meta") or {}).get("os") == "windows":
+        # Native workloads record their measurements directly in report.json.
+        return analyse_run(data, samples, os.path.dirname(run_dir), run_dir, older_only=True)
     raw_dir = os.path.join(run_dir, "raw")
     reparse(data, raw_dir)
     specs = data.get("specs", {})

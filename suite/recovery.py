@@ -21,7 +21,9 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -83,8 +85,15 @@ def _scratch(roots: list[str]) -> list[dict]:
     for root in dict.fromkeys(r for r in roots if r):
         for d in glob.glob(os.path.join(glob.escape(root), "hwbench-*")) + \
                 glob.glob(os.path.join(glob.escape(root), ".hwbench-fio-*")):
+            try:
+                entry = os.lstat(d)
+            except OSError:
+                continue
+            if not stat.S_ISDIR(entry.st_mode) or (
+                    getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                continue
             d = os.path.realpath(d)
-            if d in seen or os.path.islink(d) or not os.path.isdir(d):
+            if d in seen:
                 continue
             seen.add(d)
             try:
@@ -143,7 +152,8 @@ def roots(disk_paths: list[str] | None = None) -> list[str]:
     from . import hw as HW
     out = [tempfile.gettempdir(), *(disk_paths or [])]
     try:
-        out += [m["path"] for m in HW.writable_mounts_per_disk().values() if m.get("path")]
+        if sys.platform != "win32":
+            out += [m["path"] for m in HW.writable_mounts_per_disk().values() if m.get("path")]
     except Exception:   # discovery problems must never stop a run
         pass
     return [os.path.realpath(p) for p in out]
@@ -151,6 +161,8 @@ def roots(disk_paths: list[str] | None = None) -> list[str]:
 
 def scan(results_dir: str, scratch_roots: list[str], proc: str = "/proc", netem: bool = True) -> dict:
     """Read-only list of what dead runs left behind."""
+    if sys.platform == "win32":
+        return {"runs": _runs(results_dir), "scratch": _scratch(scratch_roots), "procs": [], "netem": None}
     procs = [p for p in _procs(proc, os.getpid())
              if p["owner"] != "you" or not _finished(_status(results_dir, p["run"]))]
     return {"runs": _runs(results_dir), "scratch": _scratch(scratch_roots),
